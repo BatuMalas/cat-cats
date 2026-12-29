@@ -1,51 +1,75 @@
-# Cat-Cats Desktop Pet (Windows)
+# 🐾 Cat-Cats — Kucing Piksel Penjaga Layar Windows
 
-Aplikasi *desktop pet* ringan untuk Windows berbasis **Python + PyQt6** dengan fitur **Interactive Typing Cat**. Seekor kucing pixel-art transparan (*always-on-top* & *click-through*) akan menemanimu mengetik di pojok kanan bawah, mengejar kursor saat mouse bergerak, dan berbuat nakal menampar huruf hingga jatuh saat kamu diam!
+> *"Kenapa kerja sendirian kalau bisa diawasi seekor kucing piksel yang sesekali menampar hurufmu sampai jatuh?"*
 
-## Fitur
-- **Transparent & Click-Through**: Menggunakan `WA_TranslucentBackground` + `WS_EX_TRANSPARENT` agar klik mouse dan ketikan tetap tembus ke aplikasi di belakangnya.
-- **Interactive Typing Cat State Machine**:
-  - **`TYPING`**: Saat kamu mengetik (deteksi keyboard global), kucing berlari ke pojok kanan bawah dan ikut mengetik di keyboard mini (`typing_0`, `typing_1`).
-  - **`CHASE_CURSOR`**: Saat mouse bergerak > 50 px, kucing langsung mengejar kursor dengan *proportional easing* dan *horizontal flip* (termasuk `walk`, `run`, `jump`).
-  - **`IDLE` & `KNOCK_LETTER`**: Setelah ~5 detik tanpa ketikan maupun gerakan mouse, kucing menghampiri posisi *caret* teks, mengangkat cakar (`paw_swipe`), dan menampar huruf hingga jatuh berputar terkena gravitasi!
-  - **`VIBE` (Dengerin Musik)**: Mendeteksi audio sistem Windows (`IAudioMeterInformation`), kucing otomatis memakai headphone mini dan bergoyang mengikuti musik.
-  - **`LASER_ZOOMIES` (`Ctrl + Alt + L`)**: Ubah ujung kursor jadi titik laser merah—kucing langsung lari kencang bolak-balik (*zoomies*) mengejarnya.
-  - **Duduk di Atas Jendela Aktif**: Saat *idle*, kucing bisa berjalan dan duduk/tidur tepat di pinggir atas jendela yang sedang kamu buka.
-  - **Kostum & Mood Otomatis**: Pagi hari (05.00–10.59) memakai syal hangat; malam hari (≥ 21.00) otomatis menguap lalu lebih cepat tertidur.
-  - **Ucapan & Pengingat Waktu**: *Speech bubble* piksel muncul di jam makan siang, jam pulang kerja, dan pengingat minum air (dengan gelas air).
-  - **Nangkap Nyamuk Digital**: Sesekali nyamuk piksel terbang melintasi layar, dan kucing akan berlari mengejar lalu melompat menangkapnya.
-  - **Reaksi Copy-Paste (`Ctrl+C` / `Ctrl+V`)**: Saat `Ctrl+C`, kucing memasukkan item ke tas kecilnya; saat `Ctrl+V`, kucing melemparnya keluar ke layar.
-  - **Main Bola Benang saat Scroll**: Ketika kamu menggulir (*scroll*) mouse, kucing langsung bermain bola benang (`yarn_0..2.png`).
-  - **Ngejar Tikus**: Sesekali tikus kecil berlari di bagian bawah layar—kucing akan mengejar dan menangkapnya!
-  - **`BREAK` (Fokus / Pomodoro)**: Saat timer fokus selesai, kucing membawakan cangkir kopi hangat dan memunculkan notifikasi istirahat.
-  - **`SLEEP`**: Setelah selesai nakal dan tetap diam, kucing otomatis tidur (`ZZZ`).
-  - **Kembali Mengetik Seketika**: Begitu tombol keyboard ditekan di state mana pun, kucing langsung berlari kembali ke pojok kanan bawah untuk mengetik.
-- **Mode Debug / Hitbox**: Toggle di *system tray* untuk menampilkan kotak *hitbox* kucing, garis vektor jarak (`dx`, `dy`), nama state aktif, dan FPS secara *real-time* (cocok untuk rekaman demo/showcase).
-- **Auto-Hide saat Fullscreen**: Kucing otomatis sembunyi ketika ada aplikasi fullscreen (nonton film, main game, presentasi) dan muncul kembali saat keluar dari mode fullscreen.
-- **Ganti Karakter Dinamis dari Folder**: Cukup taruh folder baru berisi sprite PNG di dalam `assets/` (misal `assets/calico_cat/`), langsung muncul di menu **Ganti Karakter** pada *system tray* tanpa mengubah kode dan tanpa restart.
-- **System Tray Icon**: Klik kanan ikon kucing di system tray untuk:
-  - Jeda / Lanjutkan
-  - Auto-Hide saat Fullscreen (on/off)
-  - Mode VIBE (Dengerin Musik) (on/off)
-  - Fokus / Pomodoro (25 menit, 50 menit, demo 10 detik, atau hentikan)
-  - Tidur Sekarang (`ZZZ`)
-  - Ganti Karakter (otomatis mendeteksi semua folder di `assets/`)
-  - Atur Ukuran (`64px`, `96px`, `128px`)
-  - Keluar
+**Cat-Cats** adalah aplikasi *desktop pet* ringan untuk Windows berbasis **Python + PyQt6**. Kucing ini hidup di atas layarmu (*always-on-top*, transparan, dan 100% *click-through*—jadi klik mouse & ketikanmu tetap tembus ke aplikasi di belakangnya).
 
-## Struktur Kode
-- `state_machine.py`: Logika *state machine* (`TYPING`, `IDLE`, `CHASE_CURSOR`, `KNOCK_LETTER`, `SLEEP`) dan fisika huruf jatuh (`FallingLetter`), terpisah dari rendering.
-- `pet.py`: Overlay PyQt6, deteksi keyboard global (`GetAsyncKeyState`), pelacakan *caret* (`GetGUIThreadInfo`), efek huruf jatuh, dan *system tray*.
-- `generate_sprites.py`: Generator sprite *pixel-art* (`assets/`).
+---
 
-## Cara Menjalankan
+## ✨ Tingkah Laku Si Kucing
+
+| Mode | Apa yang Dilakukan Kucing? |
+| :--- | :--- |
+| ⌨️ **Ikut Mengetik (`TYPING`)** | Begitu kamu mengetik, dia langsung lari ke pojok kanan bawah dan ikut mengetik di keyboard mininya. |
+| 🖱️ **Kejar Kursor (`CHASE_CURSOR`)** | Geser mouse agak jauh? Dia bakal ngejar dengan *proportional easing* (makin jauh makin ngebut, bahkan melompat!). |
+| 🐾 **Iseng Nampar Huruf (`KNOCK_LETTER`)** | Diam ~5 detik tanpa mengetik? Dia jalan ke posisi *caret* teks, angkat cakar, lalu **menampar satu huruf hingga jatuh berputar** terkena gravitasi! |
+| 🧶 **Main Bola Benang (`YARN_PLAY`)** | Lagi *scroll* mouse baca artikel atau *feed*? Dia langsung asyik main bola benang. |
+| 🔴 **Mainan Laser (`Ctrl + Alt + L`)** | Ubah ujung kursor jadi titik laser merah—kucing langsung **zoomies** lari bolak-balik! |
+| 🦟 **Pemburu Nyamuk (`CATCH_BUG`)** | Ada nyamuk piksel lewat? Dia berhenti menatap, mengendap pelan, lalu menerjang: *"Got it :3"* |
+| 🐭 **Ngejar Tikus (`CHASE_MOUSE`)** | Tikus abu-abu sesekali lari di bawah layar—dia kejar dulu sampai dapat, lalu balik ngikutin mouse. |
+| 📋 **Reaksi Copy-Paste (`Ctrl+C` / `Ctrl+V`)** | `Ctrl+C`: memasukkan item ke tas kecilnya. `Ctrl+V`: mengeluarkan & melemparnya ke layar! |
+| 🎧 **Dengerin Musik (`VIBE`)** | Lagi muter Spotify/YouTube/FL Studio? Dia otomatis pakai headphone mini dan goyang kepala mengikuti audio sistem. |
+| 🍅 **Fokus / Pomodoro (`BREAK`)** | Nyalakan timer 25/50 menit dari tray. Selama fokus dia anteng belajar; pas istirahat dia melompat bawa **cangkir kopi hangat**! |
+| 🧣 **Kostum & Mood Otomatis** | Pagi hari (`05.00–10.59`) pakai **syal hangat**; malam hari (`≥ 21.00`) menguap lebar lalu cepat tertidur (`ZZZ`). |
+| 🪟 **Nongkrong di Atas Jendela** | Saat santai, dia suka duduk atau tidur tepat di pinggir atas jendela yang sedang kamu buka. |
+| 💬 **Pengingat & Meow Berkala** | Sesekali bilang *"Meow~"*, mengingatkan makan siang, pulang kerja, atau bawa gelas air buat ngingetin minum. |
+| 🎬 **Auto-Hide Fullscreen** | Nonton film, main game, atau presentasi? Dia otomatis ngumpet biar nggak ganggu pandangan. |
+| 🎯 **Mode Debug / Hitbox** | Tampilkan kotak *hitbox*, garis jarak `dx/dy`, nama state, dan FPS *real-time* (cakep buat rekaman *showcase*!). |
+
+---
+
+## 🖱️ Kontrol System Tray
+Klik kanan ikon kucing di pojok kanan bawah taskbar Windows (**System Tray**):
+- **Jeda / Lanjutkan**
+- **Mainan & Aksi ▸** (Mainan Laser `Ctrl+Alt+L`, Munculkan Nyamuk, Munculkan Tikus, Tes Pengingat Minum, Tidur Sekarang)
+- **Fokus / Pomodoro ▸** (25 Menit, 50 Menit, Demo Cepat 10 Detik, Hentikan)
+- **Pengaturan Fitur ▸** (nyalakan/matikan fitur apa pun sesuai selera)
+- **Ganti Karakter ▸** (`Kucing Hitam`, `Kucing Oren`, `Kucing Putih`, atau folder kustommu sendiri!)
+- **Ukuran ▸** (`64px`, `96px`, `128px`)
+
+---
+
+## 🚀 Cara Menjalankan
+
+### Dari Source Code (Python)
 ```powershell
 pip install PyQt6
 python pet.py
 ```
+*(Ingin jalan tanpa jendela terminal? Pakai `pythonw pet.py`)*
 
-Jika ingin membuat ulang sprite pixel-art (membutuhkan `Pillow`):
+### Build Menjadi `.exe` Mandiri
+```powershell
+pip install pyinstaller
+.\build_exe.ps1
+```
+File `dist\CatCats.exe` siap dibagikan dan dijalankan dengan klik 2× tanpa Python.
+> **Catatan Windows SmartScreen:** Jika muncul peringatan *"Windows protected your PC"* saat pertama kali membuka `.exe`, klik **More info** → **Run anyway**.
+
+---
+
+## 🎨 Menambah Karakter Sendiri (Tanpa Ubah Kode!)
+Cukup taruh folder baru berisi gambar PNG transparan (menghadap ke kanan) di dalam folder `assets/`, misalnya `assets/kucing_belang/` (`idle_0.png`, `walk_0.png`, dst.). Folder baru akan **langsung muncul** di menu **Ganti Karakter** pada *system tray*!
+
+Untuk membuat ulang semua sprite *pixel-art* bawaan (membutuhkan `Pillow`):
 ```powershell
 pip install -r requirements.txt
 python generate_sprites.py
+```
+
+---
+
+## 🧪 Jalankan Unit Test
+```powershell
+python -m unittest test_pet.py -v
 ```

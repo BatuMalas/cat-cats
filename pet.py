@@ -1164,8 +1164,13 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
     return tray
 
 
+def _resource_root() -> Path:
+    """Return base directory for bundled assets (supports PyInstaller _MEIPASS)."""
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+
+
 def main() -> int:
-    assets_dir = Path(__file__).parent / "assets"
+    assets_dir = _resource_root() / "assets"
     if not (assets_dir / "black" / "yarn_0.png").exists():
         from generate_sprites import build_sprites
 
