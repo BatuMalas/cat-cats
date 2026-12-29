@@ -416,6 +416,26 @@ def build_sprites(output_root: Path) -> None:
                 draw.rectangle([26, 10, 29, 13], fill=item_col)
             _finalize(img, pal).save(char_dir / f"toss_{i}.png")
 
+        # 15. YARN PLAY (3 frames: batting a rolling ball of yarn)
+        yarn_col = (240, 98, 146, 255)
+        yarn_hi = (255, 178, 205, 255)
+        for i in range(3):
+            img, draw = _new_canvas()
+            _draw_tail(draw, pal, [(8, 25), (5, 22), (4, 18), (6, 16)])
+            draw.rectangle([9, 18, 18, 26], fill=pal["body"])
+            draw.rectangle([10, 16, 17, 25], fill=pal["body"])
+            draw.rectangle([14, 24, 16, 27], fill=pal["body"])
+            # Batting paw
+            paw_y = 22 if i == 1 else 20
+            draw.line([17, 21, 22, paw_y], fill=pal["body"], width=2)
+            # Rolling yarn ball in front
+            yx = 23 + (i % 2)
+            draw.rectangle([yx, 22, yx + 5, 27], fill=yarn_col)
+            draw.line([yx + 1, 23, yx + 4, 26], fill=yarn_hi)
+            draw.line([yx - 3, 27, yx, 27], fill=yarn_col)
+            _draw_head(draw, pal, hx=11, hy=8)
+            _finalize(img, pal).save(char_dir / f"yarn_{i}.png")
+
 
 if __name__ == "__main__":
     assets_dir = Path(__file__).parent / "assets"

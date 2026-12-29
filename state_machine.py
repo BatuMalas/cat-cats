@@ -22,6 +22,7 @@ ANIM_STATES = (
     "water",
     "stash",
     "toss",
+    "yarn",
 )
 
 FRAME_INTERVAL_SEC = {
@@ -39,6 +40,7 @@ FRAME_INTERVAL_SEC = {
     "water": 0.40,
     "stash": 0.22,
     "toss": 0.20,
+    "yarn": 0.16,
 }
 
 STOP_DISTANCE = 45.0
@@ -85,6 +87,32 @@ class DigitalBug:
         self.y = max(60.0, min(screen_h - 80.0, self.y))
         if self.x < -40.0 or self.x > screen_w + 40.0:
             self.alive = False
+
+
+class ToyMouse:
+    """Scurrying little mouse that runs across the bottom of the screen."""
+
+    def __init__(self, start_x: float, start_y: float, moving_right: bool = True) -> None:
+        self.x = start_x
+        self.y = start_y
+        self.vx = 260.0 if moving_right else -260.0
+        self.moving_right = moving_right
+        self.phase = 0.0
+        self.alive = True
+
+    def step(self, dt: float, screen_w: float) -> None:
+        if not self.alive:
+            return
+        self.phase += dt * 12.0
+        self.x += self.vx * dt
+        if self.x < 40.0:
+            self.x = 40.0
+            self.vx = abs(self.vx)
+            self.moving_right = True
+        elif self.x > screen_w - 40.0:
+            self.x = screen_w - 40.0
+            self.vx = -abs(self.vx)
+            self.moving_right = False
 
 
 class FallingLetter:
@@ -145,21 +173,28 @@ class PetStateMachine:
         self.auto_mood_enabled = True
         self.reminders_enabled = True
         self.bug_hunter_enabled = True
+        self.yarn_on_scroll_enabled = True
+        self.mouse_prey_enabled = True
 
         self._vibe_grace_timer = 0.0
         self._zoomies_offset_x = 0.0
         self._zoomies_timer = 0.0
         self._yawn_timer = 0.0
         self._action_timer = 0.0
+        self._yarn_timer = 0.0
         self._water_timer = 0.0
         self._water_elapsed = 0.0
         self._meow_elapsed = 0.0
         self._bug_phase = "spot"  # spot -> stalk -> pounce
         self._bug_phase_timer = 0.0
+        self._mouse_phase = "spot"  # spot -> stalk -> chase
+        self._mouse_phase_timer = 0.0
+        self._mouse_chase_timer = 0.0
         self._shown_lunch = False
         self._shown_evening = False
         self._speech_event: SpeechEvent | None = None
         self._bug_caught = False
+        self._mouse_caught = False
         self.has_stashed_item = False
 
         self.pomodoro_phase: str | None = None  # None | "focus" | "break"
@@ -219,6 +254,11 @@ class PetStateMachine:
         self._bug_caught = False
         return caught
 
+    def pop_mouse_caught(self) -> bool:
+        caught = self._mouse_caught
+        self._mouse_caught = False
+        return caught
+
     def trigger_time_reminder(self, hour: int | None = None) -> None:
         h = datetime.now().hour if hour is None else hour
         if 12 <= h < 14:
@@ -247,7 +287,7 @@ class PetStateMachine:
         dist = math.hypot(dx, dy)
         if dist <= 1e-6:
             return 0.0
-        if abs(dx) > 4.0:
+        if abs(dx) > 10.0:
             self.facing_left = dx < 0
         speed_per_tick = min(max(dist * 0.085, min_speed), max_speed)
         move_dist = min(dist, speed_per_tick * (dt / 0.016))
@@ -271,6 +311,8 @@ class PetStateMachine:
         bug_pos: tuple[float, float] | None = None,
         copy_triggered: bool = False,
         paste_triggered: bool = False,
+        scrolled: bool = False,
+        mouse_prey_pos: tuple[float, float] | None = None,
     ) -> KnockEvent | None:
         """Advance state machine by dt seconds. Returns KnockEvent when a letter is slapped."""
         current_hour = datetime.now().hour if hour is None else hour
@@ -339,6 +381,20 @@ class PetStateMachine:
             offset_x = -24.0 if self.facing_left else 24.0
             knock_event = KnockEvent(x=self.pos_x + offset_x, y=self.pos_y - 8.0, char="✦")
 
+        # 0d. Scroll -> play with yarn ball
+        if (
+            scrolled
+            and self.yarn_on_scroll_enabled
+            and self.pomodoro_phase != "break"
+            and not self.laser_active
+            and self.mode not in ("STASH", "TOSS", "CATCH_BUG", "CHASE_MOUSE")
+        ):
+            self.mode = "YARN_PLAY"
+            self._yarn_timer = 2.0
+            self.force_sleep = False
+            self.idle_elapsed = 0.0
+            self.set_anim_state("yarn")
+
         # 1. Keypress transitions to TYPING (unless in Pomodoro break, laser, or copy/paste)
         if key_pressed and self.pomodoro_phase != "break" and not self.laser_active and not copy_triggered and not paste_triggered:
             self.mode = "TYPING"
@@ -369,7 +425,20 @@ class PetStateMachine:
             self.knocked_this_idle = False
             self._rest_cursor = (cursor_x, cursor_y)
 
-        # 2b. Digital bug spotted!
+        # 2b. Digital bug or toy mouse spotted!
+        if (
+            mouse_prey_pos is not None
+            and self.mouse_prey_enabled
+            and self.pomodoro_phase is None
+            and not self.laser_active
+            and not self.force_sleep
+            and self.mode not in ("STASH", "TOSS", "BREAK", "CATCH_BUG", "CHASE_MOUSE")
+        ):
+            self.mode = "CHASE_MOUSE"
+            self._mouse_phase = "spot"
+            self._mouse_phase_timer = 0.60
+            self._mouse_chase_timer = 2.0
+
         if (
             bug_pos is not None
             and self.bug_hunter_enabled
@@ -389,6 +458,50 @@ class PetStateMachine:
             if self._action_timer <= 0.0:
                 self.mode = "IDLE"
                 self.set_anim_state(self._idle_anim_for_hour(current_hour))
+
+        elif self.mode == "YARN_PLAY":
+            self._yarn_timer -= dt
+            self.set_anim_state("yarn")
+            if self._yarn_timer <= 0.0:
+                self.mode = "IDLE"
+                self.set_anim_state(self._idle_anim_for_hour(current_hour))
+
+        elif self.mode == "CHASE_MOUSE":
+            if mouse_prey_pos is None:
+                self.mode = "CHASE_CURSOR"
+                self.set_anim_state("walk")
+            else:
+                mx, my = mouse_prey_pos
+                self.facing_left = mx < self.pos_x
+                if self._mouse_phase == "spot":
+                    self._mouse_phase_timer -= dt
+                    self.set_anim_state("idle")
+                    if self._mouse_phase_timer <= 0.0:
+                        self._mouse_phase = "stalk"
+                        self._mouse_phase_timer = 0.75
+                elif self._mouse_phase == "stalk":
+                    self._mouse_phase_timer -= dt
+                    self._move_toward(mx, my, dt, min_speed=1.5, max_speed=4.0)
+                    self.set_anim_state("walk")
+                    if self._mouse_phase_timer <= 0.0:
+                        self._mouse_phase = "chase"
+                else:
+                    self._mouse_chase_timer = max(0.0, self._mouse_chase_timer - dt)
+                    dist_mouse = math.hypot(mx - self.pos_x, my - self.pos_y)
+                    if self._mouse_chase_timer > 0.0:
+                        # Follow behind the scurrying mouse smoothly without jittering
+                        if dist_mouse > 48.0:
+                            self._move_toward(mx, my, dt, min_speed=8.0, max_speed=24.0)
+                        self.set_anim_state("run")
+                    elif dist_mouse > 34.0:
+                        self._move_toward(mx, my, dt, min_speed=9.0, max_speed=26.0)
+                        self.set_anim_state("run")
+                    else:
+                        self._mouse_caught = True
+                        self.mode = "CHASE_CURSOR"
+                        self.idle_elapsed = 0.0
+                        self.set_anim_state("jump")
+                        self._speech_event = SpeechEvent("Hap! Dapat tikusnya!", 2.5)
 
         elif self.mode == "WATER_REMINDER":
             self._water_timer -= dt
@@ -428,7 +541,7 @@ class PetStateMachine:
                         self.mode = "IDLE"
                         self.idle_elapsed = 0.0
                         self.set_anim_state("jump")
-                        self._speech_event = SpeechEvent("Hap! Dapat nyamuknya!", 2.5)
+                        self._speech_event = SpeechEvent("Got it :3", 2.5)
 
         elif self.pomodoro_phase == "break" or self.mode == "BREAK":
             self.mode = "BREAK"
@@ -441,19 +554,21 @@ class PetStateMachine:
             self.idle_elapsed = 0.0
             if self._zoomies_timer > 0.0:
                 self._zoomies_timer -= dt
-            else:
-                self._zoomies_offset_x = 0.0
+                if self._zoomies_timer <= 0.0:
+                    self._zoomies_offset_x = 0.0
 
             target_x = cursor_x + self._zoomies_offset_x
             dist_laser = math.hypot(target_x - self.pos_x, cursor_y - self.pos_y)
             if dist_laser > 28.0:
                 self._move_toward(target_x, cursor_y, dt, min_speed=9.0, max_speed=28.0)
                 self.set_anim_state("run")
-            else:
-                # Overshoot back and forth for zoomies!
-                self._zoomies_offset_x = -95.0 if self._zoomies_offset_x >= 0.0 else 95.0
-                self._zoomies_timer = 0.35
+            elif self._zoomies_timer <= 0.0:
+                # Commit to a smooth overshoot dash past the laser dot
+                self._zoomies_offset_x = -110.0 if self.pos_x >= cursor_x else 110.0
+                self._zoomies_timer = 0.55
                 self.set_anim_state("jump")
+            else:
+                self.set_anim_state("idle")
 
         elif self.pomodoro_phase == "focus":
             self.mode = "TYPING"

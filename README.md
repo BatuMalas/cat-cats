@@ -15,9 +15,12 @@ Aplikasi *desktop pet* ringan untuk Windows berbasis **Python + PyQt6** dengan f
   - **Ucapan & Pengingat Waktu**: *Speech bubble* piksel muncul di jam makan siang, jam pulang kerja, dan pengingat minum air (dengan gelas air).
   - **Nangkap Nyamuk Digital**: Sesekali nyamuk piksel terbang melintasi layar, dan kucing akan berlari mengejar lalu melompat menangkapnya.
   - **Reaksi Copy-Paste (`Ctrl+C` / `Ctrl+V`)**: Saat `Ctrl+C`, kucing memasukkan item ke tas kecilnya; saat `Ctrl+V`, kucing melemparnya keluar ke layar.
+  - **Main Bola Benang saat Scroll**: Ketika kamu menggulir (*scroll*) mouse, kucing langsung bermain bola benang (`yarn_0..2.png`).
+  - **Ngejar Tikus**: Sesekali tikus kecil berlari di bagian bawah layar—kucing akan mengejar dan menangkapnya!
   - **`BREAK` (Fokus / Pomodoro)**: Saat timer fokus selesai, kucing membawakan cangkir kopi hangat dan memunculkan notifikasi istirahat.
   - **`SLEEP`**: Setelah selesai nakal dan tetap diam, kucing otomatis tidur (`ZZZ`).
   - **Kembali Mengetik Seketika**: Begitu tombol keyboard ditekan di state mana pun, kucing langsung berlari kembali ke pojok kanan bawah untuk mengetik.
+- **Mode Debug / Hitbox**: Toggle di *system tray* untuk menampilkan kotak *hitbox* kucing, garis vektor jarak (`dx`, `dy`), nama state aktif, dan FPS secara *real-time* (cocok untuk rekaman demo/showcase).
 - **Auto-Hide saat Fullscreen**: Kucing otomatis sembunyi ketika ada aplikasi fullscreen (nonton film, main game, presentasi) dan muncul kembali saat keluar dari mode fullscreen.
 - **Ganti Karakter Dinamis dari Folder**: Cukup taruh folder baru berisi sprite PNG di dalam `assets/` (misal `assets/calico_cat/`), langsung muncul di menu **Ganti Karakter** pada *system tray* tanpa mengubah kode dan tanpa restart.
 - **System Tray Icon**: Klik kanan ikon kucing di system tray untuk:

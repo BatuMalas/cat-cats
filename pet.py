@@ -14,7 +14,7 @@ from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QCursor, QFont, QIcon, QPainter, QPixmap, QTransform
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
-from state_machine import ANIM_STATES, DigitalBug, FallingLetter, KnockEvent, PetStateMachine
+from state_machine import ANIM_STATES, DigitalBug, FallingLetter, KnockEvent, PetStateMachine, ToyMouse
 
 CHARACTER_LABELS = {
     "black": "Kucing Hitam",
@@ -237,6 +237,45 @@ class WindowsAudioDetector:
             return False
 
 
+class GlobalScrollHook:
+    """Lightweight Windows WH_MOUSE_LL hook that only sets a flag on mouse wheel scroll."""
+
+    def __init__(self) -> None:
+        self._scrolled = False
+        self._hook_id = None
+        self._proc = None
+        self._user32 = ctypes.windll.user32 if sys.platform == "win32" else None
+        if self._user32 is not None:
+            self._install()
+
+    def _install(self) -> None:
+        hook_type = 14  # WH_MOUSE_LL
+        wm_mousewheel = 0x020A
+        wm_mousehwheel = 0x020E
+        hook_proc_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+
+        def callback(n_code: int, w_param: int, l_param: int) -> int:
+            if n_code >= 0 and w_param in (wm_mousewheel, wm_mousehwheel):
+                self._scrolled = True
+            return self._user32.CallNextHookEx(self._hook_id, n_code, w_param, l_param)
+
+        self._proc = hook_proc_type(callback)
+        self._user32.SetWindowsHookExW.restype = ctypes.c_void_p
+        self._user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+        self._user32.CallNextHookEx.restype = ctypes.c_ssize_t
+        self._hook_id = self._user32.SetWindowsHookExW(hook_type, self._proc, None, 0)
+
+    def pop_scrolled(self) -> bool:
+        val = self._scrolled
+        self._scrolled = False
+        return val
+
+    def uninstall(self) -> None:
+        if self._user32 is not None and self._hook_id:
+            self._user32.UnhookWindowsHookEx(self._hook_id)
+            self._hook_id = None
+
+
 class _GUITHREADINFO(ctypes.Structure):
     _fields_ = [
         ("cbSize", wintypes.DWORD),
@@ -296,6 +335,112 @@ def get_active_window_top_perch(ignore_hwnd: int, pet_size: int) -> tuple[float,
     perch_x = float(rect.left) + width * 0.72
     perch_y = float(rect.top) - pet_size * 0.35
     return perch_x, perch_y
+
+
+def format_debug_hud(mode: str, state: str, dx: float, dy: float, fps: float) -> tuple[str, str]:
+    """Format debug HUD lines: (state_fps_line, vector_line)."""
+    dist = (dx * dx + dy * dy) ** 0.5
+    return f"{mode} [{state}] | {fps:.0f} FPS", f"dx:{dx:+.0f} dy:{dy:+.0f} ({dist:.0f}px)"
+
+
+class DebugOverlayWidget(QWidget):
+    """Full-screen transparent click-through HUD for hitbox, dx/dy line, state, and FPS."""
+
+    def __init__(self, screen_geom) -> None:
+        super().__init__()
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setGeometry(screen_geom)
+        self._cat_x = 0.0
+        self._cat_y = 0.0
+        self._cat_size = 96
+        self._cursor_x = 0.0
+        self._cursor_y = 0.0
+        self._mode = "IDLE"
+        self._state = "idle"
+        self._fps = 60.0
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        apply_windows_click_through(int(self.winId()))
+
+    def update_state(
+        self,
+        cat_x: float,
+        cat_y: float,
+        cat_size: int,
+        cursor_x: float,
+        cursor_y: float,
+        mode: str,
+        state: str,
+        fps: float,
+    ) -> None:
+        self._cat_x = cat_x
+        self._cat_y = cat_y
+        self._cat_size = cat_size
+        self._cursor_x = cursor_x
+        self._cursor_y = cursor_y
+        self._mode = mode
+        self._state = state
+        self._fps = fps
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        ox = self.geometry().x()
+        oy = self.geometry().y()
+        cx = int(self._cat_x) - ox
+        cy = int(self._cat_y) - oy
+        tx = int(self._cursor_x) - ox
+        ty = int(self._cursor_y) - oy
+        half = self._cat_size // 2
+
+        # Cat hitbox
+        pen_box = painter.pen()
+        pen_box.setColor(QColor(0, 230, 180, 220))
+        pen_box.setWidth(2)
+        pen_box.setStyle(Qt.PenStyle.DashLine)
+        painter.setPen(pen_box)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(cx - half, cy - half, self._cat_size, self._cat_size)
+
+        # Distance vector line (cat -> cursor)
+        pen_line = painter.pen()
+        pen_line.setColor(QColor(255, 217, 61, 210))
+        pen_line.setWidth(2)
+        pen_line.setStyle(Qt.PenStyle.DotLine)
+        painter.setPen(pen_line)
+        painter.drawLine(cx, cy, tx, ty)
+        painter.setBrush(QColor(255, 217, 61, 230))
+        painter.drawEllipse(tx - 3, ty - 3, 6, 6)
+
+        dx = self._cursor_x - self._cat_x
+        dy = self._cursor_y - self._cat_y
+        line1, line2 = format_debug_hud(self._mode, self._state, dx, dy, self._fps)
+
+        # HUD pill beside the cat
+        hud_w, hud_h = 225, 42
+        hx = cx + half + 10
+        if hx + hud_w > self.width() - 8:
+            hx = max(8, cx - half - hud_w - 10)
+        hy = max(8, min(self.height() - hud_h - 8, cy - hud_h // 2))
+
+        painter.setPen(QColor(0, 230, 180, 220))
+        painter.setBrush(QColor(15, 18, 26, 205))
+        painter.drawRoundedRect(hx, hy, hud_w, hud_h, 6, 6)
+
+        painter.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
+        painter.setPen(QColor(0, 230, 180))
+        painter.drawText(hx + 8, hy + 4, hud_w - 16, 16, Qt.AlignmentFlag.AlignLeft, line1)
+        painter.setPen(QColor(255, 217, 61))
+        painter.drawText(hx + 8, hy + 21, hud_w - 16, 16, Qt.AlignmentFlag.AlignLeft, line2)
 
 
 class LaserDotWidget(QWidget):
@@ -374,6 +519,53 @@ class SpeechBubbleWidget(QWidget):
         painter.drawRect(mid - 1, self.height() - 6, 3, 3)
         painter.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
         painter.drawText(6, 4, self.width() - 12, self.height() - 16, Qt.AlignmentFlag.AlignCenter, self._text)
+
+
+class MousePreyWidget(QWidget):
+    """Click-through scurrying little grey mouse overlay."""
+
+    def __init__(self, mouse_prey: ToyMouse) -> None:
+        super().__init__()
+        self.mouse_prey = mouse_prey
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setFixedSize(32, 20)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        apply_windows_click_through(int(self.winId()))
+
+    def sync_position(self) -> None:
+        self.move(int(self.mouse_prey.x) - 16, int(self.mouse_prey.y) - 10)
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setPen(Qt.PenStyle.NoPen)
+        right = self.mouse_prey.moving_right
+        # Tail
+        painter.setBrush(QColor(235, 150, 175, 255))
+        tx = 2 if right else 22
+        painter.drawRect(tx, 11, 8, 2)
+        # Grey body
+        painter.setBrush(QColor(135, 140, 155, 255))
+        bx = 10 if right else 8
+        painter.drawRect(bx, 7, 13, 8)
+        # Pink ear + nose
+        painter.setBrush(QColor(245, 160, 185, 255))
+        ex = 18 if right else 10
+        nx = 23 if right else 6
+        painter.drawRect(ex, 4, 4, 4)
+        painter.drawRect(nx, 10, 2, 2)
+        # Eye
+        painter.setBrush(QColor(20, 20, 28, 255))
+        painter.drawRect(20 if right else 10, 9, 2, 2)
 
 
 class BugWidget(QWidget):
@@ -472,7 +664,10 @@ class DesktopPet(QWidget):
         self._speech_timer = 0.0
         self._bug_widget: BugWidget | None = None
         self._bug_spawn_timer = random.uniform(45.0, 75.0)
+        self._mouse_widget: MousePreyWidget | None = None
+        self._mouse_spawn_timer = random.uniform(60.0, 95.0)
         self._key_poller = GlobalKeyPoller()
+        self._scroll_hook = GlobalScrollHook()
         self._audio_detector = WindowsAudioDetector()
         self._audio_check_elapsed = 0.0
         self._audio_playing = False
@@ -502,6 +697,9 @@ class DesktopPet(QWidget):
         self._screen_width = float(screen_geom.width())
         self._screen_height = float(screen_geom.height())
         self._screen_bottom = float(screen_geom.bottom())
+        self.debug_mode = False
+        self._debug_overlay = DebugOverlayWidget(screen_geom)
+        self._fps_ema = 60.0
 
         self.machine = PetStateMachine(
             start_x=corner_x,
@@ -572,6 +770,13 @@ class DesktopPet(QWidget):
         else:
             self._laser_widget.hide()
 
+    def set_debug_mode(self, enabled: bool) -> None:
+        self.debug_mode = enabled
+        if enabled and not self._hidden_by_fullscreen:
+            self._debug_overlay.show()
+        else:
+            self._debug_overlay.hide()
+
     def set_pet_size(self, size_px: int) -> None:
         self.size_px = size_px
         self.setFixedSize(size_px, size_px)
@@ -606,6 +811,23 @@ class DesktopPet(QWidget):
             self._bug_widget.deleteLater()
             self._bug_widget = None
 
+    def spawn_toy_mouse(self) -> None:
+        if self._mouse_widget is not None:
+            return
+        moving_right = random.choice((True, False))
+        start_x = 10.0 if moving_right else self._screen_width - 10.0
+        start_y = self._screen_bottom - 24.0
+        prey = ToyMouse(start_x=start_x, start_y=start_y, moving_right=moving_right)
+        self._mouse_widget = MousePreyWidget(prey)
+        if not self._hidden_by_fullscreen:
+            self._mouse_widget.show()
+
+    def _despawn_mouse_prey(self) -> None:
+        if self._mouse_widget is not None:
+            self._mouse_widget.close()
+            self._mouse_widget.deleteLater()
+            self._mouse_widget = None
+
     def _spawn_falling_letter(self, event: KnockEvent) -> None:
         char = event.char if event.char else random.choice("AEKXZ")
         letter = FallingLetter(
@@ -631,9 +853,12 @@ class DesktopPet(QWidget):
                 self._hidden_by_fullscreen = True
                 self.hide()
                 self._laser_widget.hide()
+                self._debug_overlay.hide()
                 self._speech_widget.hide()
                 if self._bug_widget is not None:
                     self._bug_widget.hide()
+                if self._mouse_widget is not None:
+                    self._mouse_widget.hide()
                 for widget in self._falling_widgets:
                     widget.hide()
             elif not fullscreen_active and self._hidden_by_fullscreen:
@@ -641,10 +866,14 @@ class DesktopPet(QWidget):
                 self.show()
                 if self.machine.laser_active:
                     self._laser_widget.show()
+                if self.debug_mode:
+                    self._debug_overlay.show()
                 if self._speech_timer > 0.0:
                     self._speech_widget.show()
                 if self._bug_widget is not None:
                     self._bug_widget.show()
+                if self._mouse_widget is not None:
+                    self._mouse_widget.show()
 
         if self._hidden_by_fullscreen:
             return
@@ -674,11 +903,27 @@ class DesktopPet(QWidget):
             else:
                 self._despawn_bug()
 
+        if self.machine.mouse_prey_enabled and self._mouse_widget is None and not self.machine.paused:
+            self._mouse_spawn_timer -= dt
+            if self._mouse_spawn_timer <= 0.0:
+                self._mouse_spawn_timer = random.uniform(60.0, 95.0)
+                self.spawn_toy_mouse()
+
+        mouse_prey_pos: tuple[float, float] | None = None
+        if self._mouse_widget is not None:
+            self._mouse_widget.mouse_prey.step(dt, self._screen_width)
+            if self._mouse_widget.mouse_prey.alive:
+                self._mouse_widget.sync_position()
+                mouse_prey_pos = (self._mouse_widget.mouse_prey.x, self._mouse_widget.mouse_prey.y)
+            else:
+                self._despawn_mouse_prey()
+
         cursor = QCursor.pos()
         if self.machine.laser_active:
             self._laser_widget.move_to_cursor(cursor.x(), cursor.y())
 
         key_pressed, typed_char, laser_toggle, copy_triggered, paste_triggered = self._key_poller.poll()
+        scrolled = self._scroll_hook.pop_scrolled()
         if laser_toggle:
             self.set_laser_active(not self.machine.laser_active)
 
@@ -697,12 +942,16 @@ class DesktopPet(QWidget):
             bug_pos=bug_pos,
             copy_triggered=copy_triggered,
             paste_triggered=paste_triggered,
+            scrolled=scrolled,
+            mouse_prey_pos=mouse_prey_pos,
         )
         if knock is not None:
             self._spawn_falling_letter(knock)
 
         if self.machine.pop_bug_caught():
             self._despawn_bug()
+        if self.machine.pop_mouse_caught():
+            self._despawn_mouse_prey()
 
         speech = self.machine.pop_speech_event()
         if speech is not None:
@@ -755,6 +1004,20 @@ class DesktopPet(QWidget):
             self._last_render_sig = sig
             self.update()
 
+        inst_fps = 1.0 / max(dt, 0.001)
+        self._fps_ema = self._fps_ema * 0.9 + inst_fps * 0.1
+        if self.debug_mode:
+            self._debug_overlay.update_state(
+                self.machine.pos_x,
+                self.machine.pos_y,
+                self.size_px,
+                float(cursor.x()),
+                float(cursor.y()),
+                self.machine.mode,
+                self.machine.state,
+                self._fps_ema,
+            )
+
     def paintEvent(self, event) -> None:  # noqa: N802
         direction = "left" if self.machine.facing_left else "right"
         frames = self.sprites.get(direction, {}).get(self.machine.state, [])
@@ -767,7 +1030,7 @@ class DesktopPet(QWidget):
 
 
 def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSystemTrayIcon:
-    """Create the Windows system tray icon and control menu."""
+    """Create a clean, grouped Windows system tray icon and control menu."""
     icon_path = get_character_icon(assets_dir, pet.character)
     tray = QSystemTrayIcon(QIcon(str(icon_path)) if icon_path else QIcon(), parent=app)
     tray.setToolTip("Cat-Cats Desktop Pet")
@@ -780,57 +1043,40 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
     pause_action.toggled.connect(lambda checked: setattr(pet.machine, "paused", checked))
     menu.addAction(pause_action)
 
-    autohide_action = QAction("Auto-Hide saat Fullscreen", menu)
-    autohide_action.setCheckable(True)
-    autohide_action.setChecked(pet.auto_hide_fullscreen)
-    autohide_action.toggled.connect(pet.set_auto_hide_fullscreen)
-    menu.addAction(autohide_action)
+    # Submenu: Mainan & Aksi cepat
+    actions_menu = menu.addMenu("Mainan && Aksi")
 
-    vibe_action = QAction("Mode VIBE (Dengerin Musik)", menu)
-    vibe_action.setCheckable(True)
-    vibe_action.setChecked(pet.machine.vibe_enabled)
-    vibe_action.toggled.connect(lambda checked: setattr(pet.machine, "vibe_enabled", checked))
-    menu.addAction(vibe_action)
-
-    laser_action = QAction("Mainan Laser (Ctrl+Alt+L)", menu)
+    laser_action = QAction("Mainan Laser (Ctrl+Alt+L)", actions_menu)
     laser_action.setCheckable(True)
     laser_action.setChecked(pet.machine.laser_active)
     laser_action.toggled.connect(pet.set_laser_active)
     pet._laser_action = laser_action
-    menu.addAction(laser_action)
+    actions_menu.addAction(laser_action)
 
-    perch_action = QAction("Duduk di Atas Jendela Aktif", menu)
-    perch_action.setCheckable(True)
-    perch_action.setChecked(pet.machine.perch_enabled)
-    perch_action.toggled.connect(lambda checked: setattr(pet.machine, "perch_enabled", checked))
-    menu.addAction(perch_action)
-
-    mood_action = QAction("Kostum & Mood Otomatis (Pagi/Malam)", menu)
-    mood_action.setCheckable(True)
-    mood_action.setChecked(pet.machine.auto_mood_enabled)
-    mood_action.toggled.connect(lambda checked: setattr(pet.machine, "auto_mood_enabled", checked))
-    menu.addAction(mood_action)
-
-    bug_action = QAction("Nyamuk Digital (Bug Hunter)", menu)
-    bug_action.setCheckable(True)
-    bug_action.setChecked(pet.machine.bug_hunter_enabled)
-    bug_action.toggled.connect(lambda checked: setattr(pet.machine, "bug_hunter_enabled", checked))
-    menu.addAction(bug_action)
-
-    spawn_bug_action = QAction("Munculkan Nyamuk Sekarang", menu)
+    spawn_bug_action = QAction("Munculkan Nyamuk", actions_menu)
     spawn_bug_action.triggered.connect(pet.spawn_digital_bug)
-    menu.addAction(spawn_bug_action)
+    actions_menu.addAction(spawn_bug_action)
 
-    reminder_action = QAction("Pengingat Waktu & Minum", menu)
-    reminder_action.setCheckable(True)
-    reminder_action.setChecked(pet.machine.reminders_enabled)
-    reminder_action.toggled.connect(lambda checked: setattr(pet.machine, "reminders_enabled", checked))
-    menu.addAction(reminder_action)
+    spawn_mouse_action = QAction("Munculkan Tikus", actions_menu)
+    spawn_mouse_action.triggered.connect(pet.spawn_toy_mouse)
+    actions_menu.addAction(spawn_mouse_action)
 
-    test_reminder_action = QAction("Tes Pengingat Minum", menu)
+    test_reminder_action = QAction("Tes Pengingat Minum", actions_menu)
     test_reminder_action.triggered.connect(lambda: pet.machine.trigger_time_reminder(0))
-    menu.addAction(test_reminder_action)
+    actions_menu.addAction(test_reminder_action)
 
+    actions_menu.addSeparator()
+    sleep_action = QAction("Tidur Sekarang (ZZZ)", actions_menu)
+
+    def trigger_sleep() -> None:
+        pet.machine.force_sleep = True
+        pet.machine.mode = "SLEEP"
+        pet.machine.set_anim_state("sleep")
+
+    sleep_action.triggered.connect(trigger_sleep)
+    actions_menu.addAction(sleep_action)
+
+    # Submenu: Fokus / Pomodoro
     pomo_menu = menu.addMenu("Fokus / Pomodoro")
     pomo_25 = QAction("Mulai Fokus 25 Menit (Istirahat 5 Menit)", pomo_menu)
     pomo_25.triggered.connect(lambda: pet.machine.start_pomodoro(25 * 60, 5 * 60))
@@ -851,15 +1097,26 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
     )
     pomo_menu.addAction(pomo_stop)
 
-    sleep_action = QAction("Tidur Sekarang (ZZZ)", menu)
+    # Submenu: Pengaturan Fitur
+    settings_menu = menu.addMenu("Pengaturan Fitur")
+    toggles = [
+        ("Auto-Hide saat Fullscreen", pet.auto_hide_fullscreen, pet.set_auto_hide_fullscreen),
+        ("Mode VIBE (Dengerin Musik)", pet.machine.vibe_enabled, lambda c: setattr(pet.machine, "vibe_enabled", c)),
+        ("Duduk di Atas Jendela Aktif", pet.machine.perch_enabled, lambda c: setattr(pet.machine, "perch_enabled", c)),
+        ("Kostum && Mood Otomatis (Pagi/Malam)", pet.machine.auto_mood_enabled, lambda c: setattr(pet.machine, "auto_mood_enabled", c)),
+        ("Nyamuk Digital (Bug Hunter)", pet.machine.bug_hunter_enabled, lambda c: setattr(pet.machine, "bug_hunter_enabled", c)),
+        ("Main Bola Benang saat Scroll", pet.machine.yarn_on_scroll_enabled, lambda c: setattr(pet.machine, "yarn_on_scroll_enabled", c)),
+        ("Ngejar Tikus", pet.machine.mouse_prey_enabled, lambda c: setattr(pet.machine, "mouse_prey_enabled", c)),
+        ("Pengingat Waktu && Minum", pet.machine.reminders_enabled, lambda c: setattr(pet.machine, "reminders_enabled", c)),
+        ("Mode Debug / Hitbox", pet.debug_mode, pet.set_debug_mode),
+    ]
+    for label, initial, callback in toggles:
+        act = QAction(label, settings_menu)
+        act.setCheckable(True)
+        act.setChecked(initial)
+        act.toggled.connect(callback)
+        settings_menu.addAction(act)
 
-    def trigger_sleep() -> None:
-        pet.machine.force_sleep = True
-        pet.machine.mode = "SLEEP"
-        pet.machine.set_anim_state("sleep")
-
-    sleep_action.triggered.connect(trigger_sleep)
-    menu.addAction(sleep_action)
     menu.addSeparator()
 
     char_menu = menu.addMenu("Ganti Karakter")
@@ -909,7 +1166,7 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
 
 def main() -> int:
     assets_dir = Path(__file__).parent / "assets"
-    if not (assets_dir / "black" / "toss_0.png").exists():
+    if not (assets_dir / "black" / "yarn_0.png").exists():
         from generate_sprites import build_sprites
 
         build_sprites(assets_dir)
@@ -919,6 +1176,7 @@ def main() -> int:
 
     pet = DesktopPet(assets_dir=assets_dir, character="black", size_px=96)
     tray = build_tray_icon(app, pet, assets_dir)
+    app.aboutToQuit.connect(pet._scroll_hook.uninstall)
     pet.show()
     app._tray = tray  # type: ignore[attr-defined]
     return app.exec()

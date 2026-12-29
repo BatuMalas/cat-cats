@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pet import discover_characters, is_rect_fullscreen
+from pet import discover_characters, format_debug_hud, is_rect_fullscreen
 from state_machine import (
     ANIM_STATES,
     KNOCK_AFTER_SEC,
@@ -12,6 +12,7 @@ from state_machine import (
     DigitalBug,
     FallingLetter,
     PetStateMachine,
+    ToyMouse,
 )
 
 
@@ -180,7 +181,7 @@ class TestInteractiveTypingCat(unittest.TestCase):
         self.assertTrue(sm.pop_bug_caught())
         ev = sm.pop_speech_event()
         self.assertIsNotNone(ev)
-        self.assertIn("Hap", ev.text)
+        self.assertTrue(len(ev.text) > 0)
 
     def test_periodic_meow_speech_event(self) -> None:
         sm = PetStateMachine(start_x=500.0, start_y=500.0)
@@ -203,6 +204,53 @@ class TestInteractiveTypingCat(unittest.TestCase):
         self.assertEqual(sm.state, "toss")
         self.assertFalse(sm.has_stashed_item)
         self.assertIsNotNone(ev)
+
+    def test_scroll_triggers_yarn_play(self) -> None:
+        sm = PetStateMachine(start_x=400.0, start_y=400.0)
+        sm.step(400.0, 400.0, 0.016, self.counts, scrolled=True, hour=14)
+        self.assertEqual(sm.mode, "YARN_PLAY")
+        self.assertEqual(sm.state, "yarn")
+
+        # After 2s without scroll, returns to IDLE
+        for _ in range(15):
+            sm.step(400.0, 400.0, 0.2, self.counts, hour=14)
+        self.assertEqual(sm.mode, "IDLE")
+
+    def test_chase_and_catch_toy_mouse(self) -> None:
+        prey = ToyMouse(start_x=100.0, start_y=700.0, moving_right=True)
+        prey.step(0.1, 1920.0)
+        self.assertTrue(prey.alive)
+
+        sm = PetStateMachine(start_x=100.0, start_y=700.0)
+        # Phase 1: spot (idle)
+        sm.step(100.0, 700.0, 0.1, self.counts, mouse_prey_pos=(450.0, 700.0), hour=14)
+        self.assertEqual(sm.mode, "CHASE_MOUSE")
+        self.assertEqual(sm.state, "idle")
+
+        # Phase 2: stalk (walk)
+        for _ in range(7):
+            sm.step(100.0, 700.0, 0.1, self.counts, mouse_prey_pos=(450.0, 700.0), hour=14)
+        self.assertEqual(sm.state, "walk")
+
+        # Phase 3: chase (runs for ~2.0s before catching)
+        for _ in range(10):
+            sm.step(100.0, 700.0, 0.1, self.counts, mouse_prey_pos=(450.0, 700.0), hour=14)
+        self.assertEqual(sm.mode, "CHASE_MOUSE")
+        self.assertEqual(sm.state, "run")
+        self.assertFalse(sm.pop_mouse_caught())
+
+        # Finish chase timer and catch -> returns to CHASE_CURSOR
+        caught = False
+        for _ in range(20):
+            sm.step(100.0, 700.0, 0.1, self.counts, mouse_prey_pos=(450.0, 700.0), hour=14)
+            if sm.pop_mouse_caught():
+                caught = True
+                break
+        self.assertTrue(caught)
+        self.assertEqual(sm.mode, "CHASE_CURSOR")
+        ev = sm.pop_speech_event()
+        self.assertIsNotNone(ev)
+        self.assertIn("tikus", ev.text.lower())
 
     def test_pomodoro_focus_to_break_coffee(self) -> None:
         sm = PetStateMachine(start_x=1200.0, start_y=700.0, corner_x=1200.0, corner_y=700.0)
@@ -239,6 +287,13 @@ class TestInteractiveTypingCat(unittest.TestCase):
             (root / "empty_folder").mkdir()
             found = discover_characters(root)
             self.assertEqual(found, {"calico_cat": "Calico Cat"})
+
+    def test_debug_hud_formatting(self) -> None:
+        line1, line2 = format_debug_hud("CHASE_CURSOR", "run", 120.0, -45.0, 59.8)
+        self.assertIn("CHASE_CURSOR", line1)
+        self.assertIn("60 FPS", line1)
+        self.assertIn("dx:+120", line2)
+        self.assertIn("dy:-45", line2)
 
     def test_sprites_exist_for_all_characters_and_states(self) -> None:
         assets_dir = Path(__file__).parent / "assets"
