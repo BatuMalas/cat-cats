@@ -3,7 +3,7 @@
 > *"Kenapa kerja sendirian kalau bisa diawasi seekor kucing piksel yang sesekali menampar hurufmu sampai jatuh?"*
 
 <p align="center">
-  <img src="docs/demo.gif" alt="Cat-Cats Demo" width="600" />
+  <img src="docs/demo.gif?v=2" alt="Cat-Cats Demo" width="600" />
 </p>
 
 **Cat-Cats** adalah aplikasi *desktop pet* ringan untuk Windows berbasis **Python + PyQt6**. Kucing ini hidup di atas layarmu (*always-on-top*, transparan, dan 100% *click-through*—jadi klik mouse & ketikanmu tetap tembus ke aplikasi di belakangnya).
