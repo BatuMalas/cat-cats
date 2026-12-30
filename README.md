@@ -8,6 +8,8 @@
 
 **Cat-Cats** adalah aplikasi *desktop pet* ringan untuk Windows berbasis **Python + PyQt6**. Kucing ini hidup di atas layarmu (*always-on-top*, transparan, dan 100% *click-through*—jadi klik mouse & ketikanmu tetap tembus ke aplikasi di belakangnya).
 
+> ⬇️ **Langsung Pakai (Tanpa Install Python):** Unduh **[CatCats-v1.0.0.exe](exe/CatCats-v1.0.0.exe)** atau cek halaman **[Releases](https://github.com/BatuMalas/cat-cats/releases)**, lalu klik 2× untuk menjalankan!
+
 ---
 
 ## ✨ Tingkah Laku Si Kucing
@@ -47,7 +49,18 @@ Klik kanan ikon kucing di pojok kanan bawah taskbar Windows (**System Tray**):
 
 ---
 
-## 🚀 Cara Menjalankan
+## 🚀 Cara Menjalankan & Persyaratan Sistem
+
+### Persyaratan Sistem
+- **OS:** Windows 10 / Windows 11
+- **Python:** **Python 3.10+** *(hanya dibutuhkan jika menjalankan dari source code; tidak perlu jika memakai `CatCats-v1.0.0.exe`)*
+
+### Struktur Proyek Singkat
+- `pet.py` — Aplikasi overlay PyQt6, *system tray*, dan integrasi input Windows
+- `state_machine.py` — Logika *state machine* & fisika gerakan (terpisah dari rendering)
+- `generate_sprites.py` — Generator sprite *pixel-art* (`assets/`)
+- `test_pet.py` — Unit test untuk transisi state & fisika
+- `exe/` — Hasil build `.exe` siap pakai (`CatCats-v1.0.0.exe`)
 
 ### Dari Source Code (Python)
 ```powershell
@@ -61,13 +74,20 @@ python pet.py
 pip install pyinstaller
 .\build_exe.ps1
 ```
-File `dist\CatCats.exe` siap dibagikan dan dijalankan dengan klik 2× tanpa Python.
+Hasilnya tersimpan di `dist\CatCats-v1.0.0.exe` dan `exe\CatCats-v1.0.0.exe`.
 > **Catatan Windows SmartScreen:** Jika muncul peringatan *"Windows protected your PC"* saat pertama kali membuka `.exe`, klik **More info** → **Run anyway**.
 
 ---
 
 ## 🎨 Menambah Karakter Sendiri (Tanpa Ubah Kode!)
-Cukup taruh folder baru berisi gambar PNG transparan (menghadap ke kanan) di dalam folder `assets/`, misalnya `assets/kucing_belang/` (`idle_0.png`, `walk_0.png`, dst.). Folder baru akan **langsung muncul** di menu **Ganti Karakter** pada *system tray*!
+Cukup taruh folder baru berisi gambar **PNG transparan (rekomendasi `96×96 px`, menghadap ke kanan)** di dalam folder `assets/`, misalnya `assets/kucing_belang/`. Folder baru akan **langsung muncul** di menu **Ganti Karakter** pada *system tray*!
+
+Daftar nama file sprite yang didukung:
+- **Dasar (Wajib/Disarankan):** `idle_0..2.png`, `walk_0..3.png`, `run_0..3.png`, `jump_0..1.png`, `sleep_0..3.png`
+- **Interaktif:** `typing_0..1.png`, `paw_0..2.png`, `hello_0..3.png`, `startled_0..3.png`, `pounce_0..3.png`
+- **Ekstra / Kostum:** `vibe_0..3.png`, `coffee_0..3.png`, `scarf_0..2.png`, `yawn_0..2.png`, `water_0..1.png`, `stash_0..1.png`, `toss_0..1.png`, `yarn_0..2.png`
+
+*(Jika ada state opsional yang belum dibuatkan gambarnya, aplikasi otomatis memakai `idle_0.png` sebagai fallback).*
 
 Untuk membuat ulang semua sprite *pixel-art* bawaan (membutuhkan `Pillow`):
 ```powershell
@@ -77,7 +97,17 @@ python generate_sprites.py
 
 ---
 
+## 🔒 Privasi & Keamanan
+**Cat-Cats berjalan 100% lokal (offline)** di komputermu. Aplikasi ini **tidak pernah menyimpan, mencatat (*log*), ataupun mengirim data ketikan keyboard maupun isi clipboard (`Ctrl+C`/`Ctrl+V`) ke mana pun**—deteksi tombol hanya digunakan sesaat di memori untuk memicu animasi kucing.
+
+---
+
 ## 🧪 Jalankan Unit Test
 ```powershell
 python -m unittest test_pet.py -v
 ```
+
+---
+
+## 📄 Lisensi
+Proyek ini dirilis di bawah lisensi **[MIT License](LICENSE)** — bebas digunakan, dimodifikasi, dan dibagikan.
