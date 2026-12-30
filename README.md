@@ -2,6 +2,10 @@
 
 > *"Kenapa kerja sendirian kalau bisa diawasi seekor kucing piksel yang sesekali menampar hurufmu sampai jatuh?"*
 
+<p align="center">
+  <img src="docs/demo.gif" alt="Cat-Cats Demo" width="600" />
+</p>
+
 **Cat-Cats** adalah aplikasi *desktop pet* ringan untuk Windows berbasis **Python + PyQt6**. Kucing ini hidup di atas layarmu (*always-on-top*, transparan, dan 100% *click-through*—jadi klik mouse & ketikanmu tetap tembus ke aplikasi di belakangnya).
 
 ---
@@ -31,6 +35,9 @@
 
 ## 🖱️ Kontrol System Tray
 Klik kanan ikon kucing di pojok kanan bawah taskbar Windows (**System Tray**):
+
+<img src="docs/tray_menu.png" alt="Menu System Tray Cat-Cats" width="210" align="right" />
+
 - **Jeda / Lanjutkan**
 - **Mainan & Aksi ▸** (Mainan Laser `Ctrl+Alt+L`, Munculkan Nyamuk, Munculkan Tikus, Tes Pengingat Minum, Tidur Sekarang)
 - **Fokus / Pomodoro ▸** (25 Menit, 50 Menit, Demo Cepat 10 Detik, Hentikan)
