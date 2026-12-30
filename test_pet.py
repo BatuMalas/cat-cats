@@ -11,6 +11,7 @@ from state_machine import (
     SLEEP_AFTER_IDLE_SEC,
     DigitalBug,
     FallingLetter,
+    FallingProp,
     PetStateMachine,
     ToyMouse,
 )
@@ -170,10 +171,10 @@ class TestInteractiveTypingCat(unittest.TestCase):
             sm.step(100.0, 200.0, 0.1, self.counts, bug_pos=(450.0, 200.0), hour=14)
         self.assertEqual(sm.state, "walk")
 
-        # Phase 3: pounce (run -> catch)
+        # Phase 3: pounce (run -> jumping attack)
         for _ in range(10):
             sm.step(100.0, 200.0, 0.1, self.counts, bug_pos=(450.0, 200.0), hour=14)
-        self.assertEqual(sm.state, "run")
+        self.assertIn(sm.state, ("run", "pounce"))
 
         # Close enough -> catches bug and emits speech bubble
         sm.pos_x, sm.pos_y = 440.0, 200.0
@@ -251,6 +252,76 @@ class TestInteractiveTypingCat(unittest.TestCase):
         ev = sm.pop_speech_event()
         self.assertIsNotNone(ev)
         self.assertIn("tikus", ev.text.lower())
+
+    def test_nudge_cursor_sneak_and_swat(self) -> None:
+        sm = PetStateMachine(start_x=100.0, start_y=100.0)
+        sm.start_nudge_cursor()
+        # Sneaks toward cursor
+        sm.step(200.0, 100.0, 0.1, self.counts, hour=14)
+        self.assertEqual(sm.mode, "NUDGE_CURSOR")
+        self.assertEqual(sm.state, "walk")
+
+        # Reaches cursor -> swats and emits CursorNudgeEvent
+        sm.pos_x, sm.pos_y = 190.0, 100.0
+        sm.step(200.0, 100.0, 0.016, self.counts, hour=14)
+        nudge = sm.pop_cursor_nudge()
+        self.assertIsNotNone(nudge)
+        self.assertNotEqual(nudge.dx, 0.0)
+
+    def test_push_object_off_edge_classic_cat_move(self) -> None:
+        sm = PetStateMachine(start_x=400.0, start_y=200.0)
+        sm.start_push_object(kind="cup")
+        spawn = sm.pop_prop_spawn()
+        self.assertIsNotNone(spawn)
+        self.assertEqual(spawn.kind, "cup")
+
+        prop = FallingProp(spawn.x, spawn.y, spawn.kind)
+        # Stare -> Nudge -> Drop
+        for _ in range(25):
+            sm.step(100.0, 100.0, 0.1, self.counts, hour=14)
+            dx, drop = sm.pop_prop_action()
+            if dx:
+                prop.nudge(dx)
+            if drop:
+                prop.start_fall(push_right=True)
+        self.assertTrue(prop.falling)
+        for _ in range(30):
+            prop.step(0.05, bottom_y=800.0)
+        self.assertFalse(prop.alive)
+
+    def test_sit_on_cursor_until_mouse_moves(self) -> None:
+        sm = PetStateMachine(start_x=300.0, start_y=300.0)
+        sm.start_sit_on_cursor(300.0, 300.0)
+        sm.step(300.0, 300.0, 0.016, self.counts, hour=14)
+        self.assertEqual(sm.mode, "CURLED_ON_CURSOR")
+        self.assertEqual(sm.state, "sleep")
+
+        # Moving mouse > 35px wakes the cat up
+        sm.step(360.0, 300.0, 0.016, self.counts, hour=14)
+        self.assertEqual(sm.mode, "IDLE")
+        self.assertEqual(sm.state, "jump")
+
+    def test_startup_hello_and_startled_on_mouse_move(self) -> None:
+        sm = PetStateMachine(start_x=500.0, start_y=500.0, play_hello_on_start=True)
+        self.assertEqual(sm.mode, "HELLO")
+        self.assertEqual(sm.state, "hello")
+        ev = sm.pop_speech_event()
+        self.assertIsNotNone(ev)
+        self.assertIn("halo", ev.text.lower())
+
+        # Finish hello -> IDLE
+        for _ in range(10):
+            sm.step(100.0, 100.0, 0.2, self.counts, hour=14)
+        self.assertEqual(sm.mode, "IDLE")
+
+        # Sudden mouse move -> STARTLED -> CHASE_CURSOR
+        sm.step(300.0, 100.0, 0.016, self.counts, hour=14)
+        self.assertEqual(sm.mode, "STARTLED")
+        self.assertEqual(sm.state, "startled")
+
+        for _ in range(5):
+            sm.step(300.0, 100.0, 0.15, self.counts, hour=14)
+        self.assertEqual(sm.mode, "CHASE_CURSOR")
 
     def test_pomodoro_focus_to_break_coffee(self) -> None:
         sm = PetStateMachine(start_x=1200.0, start_y=700.0, corner_x=1200.0, corner_y=700.0)

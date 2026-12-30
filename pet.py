@@ -14,7 +14,7 @@ from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QCursor, QFont, QIcon, QPainter, QPixmap, QTransform
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
-from state_machine import ANIM_STATES, DigitalBug, FallingLetter, KnockEvent, PetStateMachine, ToyMouse
+from state_machine import ANIM_STATES, DigitalBug, FallingLetter, FallingProp, KnockEvent, PetStateMachine, ToyMouse
 
 CHARACTER_LABELS = {
     "black": "Kucing Hitam",
@@ -607,6 +607,57 @@ class BugWidget(QWidget):
         painter.drawRect(13, 10, 2, 2)
 
 
+class PropWidget(QWidget):
+    """Click-through small pixel object (cup, ball, plant) pushed off by the cat."""
+
+    def __init__(self, prop: FallingProp) -> None:
+        super().__init__()
+        self.prop = prop
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setFixedSize(32, 32)
+        self.move(int(prop.x) - 16, int(prop.y) - 16)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        apply_windows_click_through(int(self.winId()))
+
+    def sync_position(self) -> None:
+        self.move(int(self.prop.x) - 16, int(self.prop.y) - 16)
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(16, 16)
+        painter.rotate(self.prop.angle)
+        painter.setPen(QColor(20, 20, 28))
+        if self.prop.kind == "cup":
+            painter.setBrush(QColor(210, 145, 95))
+            painter.drawRect(-7, -6, 13, 13)
+            painter.setBrush(QColor(95, 55, 35))
+            painter.drawRect(-5, -5, 9, 3)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(6, -3, 3, 6)
+        elif self.prop.kind == "ball":
+            painter.setBrush(QColor(240, 98, 146))
+            painter.drawEllipse(-7, -7, 14, 14)
+            painter.setPen(QColor(255, 200, 220))
+            painter.drawLine(-4, -3, 4, 3)
+        else:  # plant
+            painter.setBrush(QColor(195, 110, 65))
+            painter.drawRect(-6, 0, 12, 9)
+            painter.setBrush(QColor(80, 195, 110))
+            painter.drawEllipse(-7, -9, 7, 10)
+            painter.drawEllipse(0, -10, 7, 11)
+
+
 class FallingLetterWidget(QWidget):
     """Click-through overlay widget that renders a slapped letter falling with gravity."""
 
@@ -658,6 +709,8 @@ class DesktopPet(QWidget):
         self.sprites: dict[str, dict[str, list[QPixmap]]] = {}
         self.frame_counts: dict[str, int] = {}
         self._falling_widgets: list[FallingLetterWidget] = []
+        self._prop_widgets: list[PropWidget] = []
+        self._active_prop_widget: PropWidget | None = None
         self._laser_widget = LaserDotWidget()
         self._laser_action: QAction | None = None
         self._speech_widget = SpeechBubbleWidget()
@@ -706,6 +759,7 @@ class DesktopPet(QWidget):
             start_y=corner_y,
             corner_x=corner_x,
             corner_y=corner_y,
+            play_hello_on_start=True,
         )
         self.load_character(character)
         self._sync_window_position()
@@ -861,6 +915,8 @@ class DesktopPet(QWidget):
                     self._mouse_widget.hide()
                 for widget in self._falling_widgets:
                     widget.hide()
+                for widget in self._prop_widgets:
+                    widget.hide()
             elif not fullscreen_active and self._hidden_by_fullscreen:
                 self._hidden_by_fullscreen = False
                 self.show()
@@ -874,6 +930,8 @@ class DesktopPet(QWidget):
                     self._bug_widget.show()
                 if self._mouse_widget is not None:
                     self._mouse_widget.show()
+                for widget in self._prop_widgets:
+                    widget.show()
 
         if self._hidden_by_fullscreen:
             return
@@ -952,6 +1010,41 @@ class DesktopPet(QWidget):
             self._despawn_bug()
         if self.machine.pop_mouse_caught():
             self._despawn_mouse_prey()
+
+        nudge_ev = self.machine.pop_cursor_nudge()
+        if nudge_ev is not None and sys.platform == "win32":
+            nx = max(10, min(int(self._screen_width) - 10, cursor.x() + int(nudge_ev.dx)))
+            ny = max(10, min(int(self._screen_height) - 10, cursor.y() + int(nudge_ev.dy)))
+            ctypes.windll.user32.SetCursorPos(nx, ny)
+
+        prop_spawn = self.machine.pop_prop_spawn()
+        if prop_spawn is not None:
+            pw = PropWidget(FallingProp(prop_spawn.x, prop_spawn.y, prop_spawn.kind))
+            if not self._hidden_by_fullscreen:
+                pw.show()
+            self._prop_widgets.append(pw)
+            self._active_prop_widget = pw
+
+        push_dx, drop_prop = self.machine.pop_prop_action()
+        if self._active_prop_widget is not None:
+            if push_dx != 0.0:
+                self._active_prop_widget.prop.nudge(push_dx)
+                self._active_prop_widget.sync_position()
+            if drop_prop:
+                self._active_prop_widget.prop.start_fall(push_right=True)
+                self._active_prop_widget = None
+
+        alive_props: list[PropWidget] = []
+        for pw in self._prop_widgets:
+            pw.prop.step(dt, self._screen_bottom)
+            if pw.prop.alive:
+                if pw.prop.falling:
+                    pw.sync_position()
+                alive_props.append(pw)
+            else:
+                pw.close()
+                pw.deleteLater()
+        self._prop_widgets = alive_props
 
         speech = self.machine.pop_speech_event()
         if speech is not None:
@@ -1061,6 +1154,16 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
     spawn_mouse_action.triggered.connect(pet.spawn_toy_mouse)
     actions_menu.addAction(spawn_mouse_action)
 
+    push_obj_action = QAction("Dorong Benda Jatuh", actions_menu)
+    push_obj_action.triggered.connect(lambda: pet.machine.start_push_object())
+    actions_menu.addAction(push_obj_action)
+
+    sit_cursor_action = QAction("Duduk di Atas Kursor", actions_menu)
+    sit_cursor_action.triggered.connect(
+        lambda: pet.machine.start_sit_on_cursor(float(QCursor.pos().x()), float(QCursor.pos().y()))
+    )
+    actions_menu.addAction(sit_cursor_action)
+
     test_reminder_action = QAction("Tes Pengingat Minum", actions_menu)
     test_reminder_action.triggered.connect(lambda: pet.machine.trigger_time_reminder(0))
     actions_menu.addAction(test_reminder_action)
@@ -1108,6 +1211,7 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
         ("Main Bola Benang saat Scroll", pet.machine.yarn_on_scroll_enabled, lambda c: setattr(pet.machine, "yarn_on_scroll_enabled", c)),
         ("Ngejar Tikus", pet.machine.mouse_prey_enabled, lambda c: setattr(pet.machine, "mouse_prey_enabled", c)),
         ("Pengingat Waktu && Minum", pet.machine.reminders_enabled, lambda c: setattr(pet.machine, "reminders_enabled", c)),
+        ("Keisengan Kucing (Geser/Dorong)", pet.machine.chaos_mischief_enabled, lambda c: setattr(pet.machine, "chaos_mischief_enabled", c)),
         ("Mode Debug / Hitbox", pet.debug_mode, pet.set_debug_mode),
     ]
     for label, initial, callback in toggles:
@@ -1171,7 +1275,7 @@ def _resource_root() -> Path:
 
 def main() -> int:
     assets_dir = _resource_root() / "assets"
-    if not (assets_dir / "black" / "yarn_0.png").exists():
+    if not (assets_dir / "black" / "pounce_0.png").exists():
         from generate_sprites import build_sprites
 
         build_sprites(assets_dir)

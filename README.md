@@ -17,6 +17,7 @@
 | 🔴 **Mainan Laser (`Ctrl + Alt + L`)** | Ubah ujung kursor jadi titik laser merah—kucing langsung **zoomies** lari bolak-balik! |
 | 🦟 **Pemburu Nyamuk (`CATCH_BUG`)** | Ada nyamuk piksel lewat? Dia berhenti menatap, mengendap pelan, lalu menerjang: *"Got it :3"* |
 | 🐭 **Ngejar Tikus (`CHASE_MOUSE`)** | Tikus abu-abu sesekali lari di bawah layar—dia kejar dulu sampai dapat, lalu balik ngikutin mouse. |
+| 😈 **Keisengan Kucing Klasik** | Diam ~12 detik? Dia bisa menggeser kursor pakai cakar, **mendorong cangkir/bola/tanaman sampai jatuh**, atau duduk melingkar di atas kursor sampai kamu geser mouse! |
 | 📋 **Reaksi Copy-Paste (`Ctrl+C` / `Ctrl+V`)** | `Ctrl+C`: memasukkan item ke tas kecilnya. `Ctrl+V`: mengeluarkan & melemparnya ke layar! |
 | 🎧 **Dengerin Musik (`VIBE`)** | Lagi muter Spotify/YouTube/FL Studio? Dia otomatis pakai headphone mini dan goyang kepala mengikuti audio sistem. |
 | 🍅 **Fokus / Pomodoro (`BREAK`)** | Nyalakan timer 25/50 menit dari tray. Selama fokus dia anteng belajar; pas istirahat dia melompat bawa **cangkir kopi hangat**! |

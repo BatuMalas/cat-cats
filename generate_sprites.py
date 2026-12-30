@@ -436,6 +436,99 @@ def build_sprites(output_root: Path) -> None:
             _draw_head(draw, pal, hx=11, hy=8)
             _finalize(img, pal).save(char_dir / f"yarn_{i}.png")
 
+        # 16. SAY HELLO (4 frames: sit -> happy heart wave -> wave -> tail wag)
+        heart_col = (255, 105, 145, 255)
+        for i in range(4):
+            img, draw = _new_canvas()
+            tail_dx = 1 if i == 3 else 0
+            _draw_tail(draw, pal, [(9, 25), (6, 23), (5 + tail_dx, 19), (7 + tail_dx, 16)])
+            draw.rectangle([9, 18, 18, 26], fill=pal["body"])
+            draw.rectangle([10, 16, 17, 25], fill=pal["body"])
+            draw.rectangle([15, 24, 17, 27], fill=pal["body"])
+            if i in (1, 2):
+                # Raised waving paw
+                draw.line([18, 21, 23, 15 - (i % 2)], fill=pal["body"], width=2)
+                draw.point((23, 14 - (i % 2)), fill=pal["nose"])
+            else:
+                draw.rectangle([18, 24, 20, 27], fill=pal["body"])
+            _draw_head(draw, pal, hx=12, hy=8, sleeping=(i == 1))
+            if i == 1:
+                # Tiny pixel heart
+                draw.point((24, 8), fill=heart_col)
+                draw.point((26, 8), fill=heart_col)
+                draw.rectangle([24, 9, 26, 10], fill=heart_col)
+                draw.point((25, 11), fill=heart_col)
+            elif i == 2:
+                # Tiny wave spark
+                draw.rectangle([23, 6, 27, 10], fill=(255, 250, 235, 255))
+                draw.point((25, 8), fill=(255, 170, 110, 255))
+            _finalize(img, pal).save(char_dir / f"hello_{i}.png")
+
+        # 17. STARTLED (4 frames: sit -> bristled arch + !? -> shocked leap -> ready)
+        for i in range(4):
+            img, draw = _new_canvas()
+            if i == 0:
+                _draw_tail(draw, pal, [(9, 25), (6, 23), (5, 19), (7, 16)])
+                draw.rectangle([9, 18, 18, 26], fill=pal["body"])
+                draw.rectangle([10, 16, 17, 25], fill=pal["body"])
+                _draw_head(draw, pal, hx=12, hy=8)
+            elif i == 1:
+                # Bristled arched back + puffy upright tail + !?
+                _draw_tail(draw, pal, [(8, 22), (6, 16), (6, 10)])
+                draw.rectangle([8, 15, 19, 23], fill=pal["body"])
+                draw.line([9, 23, 9, 27], fill=pal["body"], width=2)
+                draw.line([18, 23, 18, 27], fill=pal["body"], width=2)
+                _draw_head(draw, pal, hx=13, hy=10)
+                draw.line([26, 4, 26, 8], fill=(255, 217, 61, 255))
+                draw.point((26, 10), fill=(255, 217, 61, 255))
+            elif i == 2:
+                # Shocked white wide eyes + sweat drops
+                _draw_tail(draw, pal, [(7, 24), (4, 21), (3, 17)])
+                draw.rectangle([9, 16, 18, 25], fill=pal["body"])
+                draw.line([18, 18, 22, 16], fill=pal["body"], width=2)
+                _draw_head(draw, pal, hx=11, hy=7)
+                draw.rectangle([14, 11, 16, 13], fill=(255, 255, 255, 255))
+                draw.rectangle([19, 11, 21, 13], fill=(255, 255, 255, 255))
+                draw.point((15, 12), fill=(15, 15, 22, 255))
+                draw.point((20, 12), fill=(15, 15, 22, 255))
+                draw.point((8, 9), fill=pal["zzz"])
+                draw.point((25, 9), fill=pal["zzz"])
+            else:
+                _draw_tail(draw, pal, [(8, 21), (5, 18), (4, 15)])
+                draw.rectangle([8, 18, 20, 24], fill=pal["body"])
+                draw.rectangle([9, 24, 11, 27], fill=pal["body"])
+                draw.rectangle([18, 24, 20, 27], fill=pal["body"])
+                _draw_head(draw, pal, hx=15, hy=10)
+            _finalize(img, pal).save(char_dir / f"startled_{i}.png")
+
+        # 18. JUMPING ATTACK / POUNCE (4 frames: crouch -> mid-air leap -> swipe -> land)
+        for i in range(4):
+            img, draw = _new_canvas()
+            if i == 0:
+                # Low crouch ready to pounce
+                _draw_tail(draw, pal, [(8, 23), (5, 19), (6, 16)])
+                draw.rectangle([8, 21, 21, 26], fill=pal["body"])
+                _draw_head(draw, pal, hx=15, hy=14)
+            elif i in (1, 2):
+                # Mid-air stretched leap + swipe lines on frame 2
+                lift = -4
+                _draw_tail(draw, pal, [(7, 20 + lift), (3, 21 + lift), (1, 23 + lift)])
+                draw.rectangle([7, 17 + lift, 21, 22 + lift], fill=pal["body"])
+                draw.line([8, 22 + lift, 4, 25 + lift], fill=pal["body"], width=2)
+                draw.line([20, 19 + lift, 26, 17 + lift], fill=pal["body"], width=2)
+                _draw_head(draw, pal, hx=15, hy=9 + lift, ears_back=True)
+                if i == 2:
+                    draw.line([26, 13, 29, 16], fill=pal["zzz"])
+                    draw.line([26, 19, 29, 18], fill=pal["zzz"])
+            else:
+                # Landing crouch
+                _draw_tail(draw, pal, [(8, 22), (5, 19), (4, 16)])
+                draw.rectangle([8, 20, 21, 26], fill=pal["body"])
+                draw.rectangle([9, 25, 12, 27], fill=pal["body"])
+                draw.rectangle([19, 25, 22, 27], fill=pal["body"])
+                _draw_head(draw, pal, hx=15, hy=13)
+            _finalize(img, pal).save(char_dir / f"pounce_{i}.png")
+
 
 if __name__ == "__main__":
     assets_dir = Path(__file__).parent / "assets"

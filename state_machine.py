@@ -23,6 +23,9 @@ ANIM_STATES = (
     "stash",
     "toss",
     "yarn",
+    "hello",
+    "startled",
+    "pounce",
 )
 
 FRAME_INTERVAL_SEC = {
@@ -41,6 +44,9 @@ FRAME_INTERVAL_SEC = {
     "stash": 0.22,
     "toss": 0.20,
     "yarn": 0.16,
+    "hello": 0.42,
+    "startled": 0.14,
+    "pounce": 0.12,
 }
 
 STOP_DISTANCE = 45.0
@@ -58,6 +64,58 @@ class KnockEvent:
     x: float
     y: float
     char: str
+
+
+@dataclass
+class CursorNudgeEvent:
+    """Emitted when the cat nudges the mouse cursor with its paw."""
+
+    dx: float
+    dy: float
+
+
+@dataclass
+class PropSpawnEvent:
+    """Emitted when a small object (cup/ball/plant) appears next to the cat."""
+
+    x: float
+    y: float
+    kind: str  # "cup" | "ball" | "plant"
+
+
+class FallingProp:
+    """Physics for a small object pushed off a window edge by the cat."""
+
+    def __init__(self, x: float, y: float, kind: str) -> None:
+        self.x = x
+        self.y = y
+        self.kind = kind
+        self.vx = 0.0
+        self.vy = 0.0
+        self.angle = 0.0
+        self.angular_vel = 0.0
+        self.falling = False
+        self.alive = True
+
+    def nudge(self, dx: float) -> None:
+        self.x += dx
+
+    def start_fall(self, push_right: bool = True) -> None:
+        direction = 1.0 if push_right else -1.0
+        self.vx = direction * 85.0
+        self.vy = -40.0
+        self.angular_vel = direction * 180.0
+        self.falling = True
+
+    def step(self, dt: float, bottom_y: float) -> None:
+        if not self.alive or not self.falling:
+            return
+        self.vy += 980.0 * dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self.angle += self.angular_vel * dt
+        if self.y > bottom_y + 40.0:
+            self.alive = False
 
 
 @dataclass
@@ -149,14 +207,15 @@ class PetStateMachine:
         start_y: float = 400.0,
         corner_x: float = 1200.0,
         corner_y: float = 700.0,
+        play_hello_on_start: bool = False,
     ) -> None:
         self.pos_x = start_x
         self.pos_y = start_y
         self.corner_x = corner_x
         self.corner_y = corner_y
 
-        self.mode = "IDLE"  # TYPING | IDLE | CHASE_CURSOR | KNOCK_LETTER | VIBE | BREAK | LASER_ZOOMIES | YAWN | SLEEP
-        self.state = "idle"
+        self.mode = "HELLO" if play_hello_on_start else "IDLE"
+        self.state = "hello" if play_hello_on_start else "idle"
         self.facing_left = False
 
         self.idle_elapsed = 0.0
@@ -164,6 +223,8 @@ class PetStateMachine:
         self.frame_index = 0
         self.jump_timer = 0.0
         self.jump_cooldown = 0.0
+        self._hello_timer = 1.7 if play_hello_on_start else 0.0
+        self._startled_timer = 0.0
 
         self.paused = False
         self.force_sleep = False
@@ -175,6 +236,7 @@ class PetStateMachine:
         self.bug_hunter_enabled = True
         self.yarn_on_scroll_enabled = True
         self.mouse_prey_enabled = True
+        self.chaos_mischief_enabled = True
 
         self._vibe_grace_timer = 0.0
         self._zoomies_offset_x = 0.0
@@ -185,6 +247,13 @@ class PetStateMachine:
         self._water_timer = 0.0
         self._water_elapsed = 0.0
         self._meow_elapsed = 0.0
+        self._chaos_elapsed = 0.0
+        self._chaos_cycle = 0
+        self._nudge_phase = "sneak"
+        self._nudge_timer = 0.0
+        self._push_phase = "stare"
+        self._push_timer = 0.0
+        self._curled_cursor: tuple[float, float] | None = None
         self._bug_phase = "spot"  # spot -> stalk -> pounce
         self._bug_phase_timer = 0.0
         self._mouse_phase = "spot"  # spot -> stalk -> chase
@@ -192,7 +261,13 @@ class PetStateMachine:
         self._mouse_chase_timer = 0.0
         self._shown_lunch = False
         self._shown_evening = False
-        self._speech_event: SpeechEvent | None = None
+        self._speech_event: SpeechEvent | None = (
+            SpeechEvent("Halo! Siap nemenin~", 2.5) if play_hello_on_start else None
+        )
+        self._cursor_nudge_event: CursorNudgeEvent | None = None
+        self._prop_spawn_event: PropSpawnEvent | None = None
+        self._prop_push_dx: float = 0.0
+        self._prop_drop: bool = False
         self._bug_caught = False
         self._mouse_caught = False
         self.has_stashed_item = False
@@ -258,6 +333,42 @@ class PetStateMachine:
         caught = self._mouse_caught
         self._mouse_caught = False
         return caught
+
+    def pop_cursor_nudge(self) -> CursorNudgeEvent | None:
+        ev = self._cursor_nudge_event
+        self._cursor_nudge_event = None
+        return ev
+
+    def pop_prop_spawn(self) -> PropSpawnEvent | None:
+        ev = self._prop_spawn_event
+        self._prop_spawn_event = None
+        return ev
+
+    def pop_prop_action(self) -> tuple[float, bool]:
+        dx, drop = self._prop_push_dx, self._prop_drop
+        self._prop_push_dx = 0.0
+        self._prop_drop = False
+        return dx, drop
+
+    def start_nudge_cursor(self) -> None:
+        self.mode = "NUDGE_CURSOR"
+        self._nudge_phase = "sneak"
+        self._nudge_timer = 0.0
+        self.force_sleep = False
+
+    def start_push_object(self, kind: str | None = None) -> None:
+        self.mode = "PUSH_OBJECT"
+        self._push_phase = "stare"
+        self._push_timer = 0.75
+        self.facing_left = False
+        chosen = kind if kind else random.choice(("cup", "ball", "plant"))
+        self._prop_spawn_event = PropSpawnEvent(x=self.pos_x + 30.0, y=self.pos_y + 14.0, kind=chosen)
+        self.force_sleep = False
+
+    def start_sit_on_cursor(self, cursor_x: float, cursor_y: float) -> None:
+        self.mode = "CURLED_ON_CURSOR"
+        self._curled_cursor = (cursor_x, cursor_y)
+        self.force_sleep = False
 
     def trigger_time_reminder(self, hour: int | None = None) -> None:
         h = datetime.now().hour if hour is None else hour
@@ -408,7 +519,7 @@ class PetStateMachine:
                 self.frame_index = (self.frame_index + 1) % count
                 self.anim_elapsed = 0.0
 
-        # 2. Mouse movement beyond threshold triggers CHASE_CURSOR (when not in Pomodoro/Laser/Stash/Toss)
+        # 2. Mouse movement beyond threshold triggers STARTLED -> CHASE_CURSOR
         rest_dist = math.hypot(cursor_x - self._rest_cursor[0], cursor_y - self._rest_cursor[1])
         if (
             not key_pressed
@@ -416,13 +527,19 @@ class PetStateMachine:
             and not paste_triggered
             and self.pomodoro_phase is None
             and not self.laser_active
-            and self.mode not in ("STASH", "TOSS", "CATCH_BUG")
+            and self.mode not in ("STASH", "TOSS", "CATCH_BUG", "CHASE_MOUSE", "CURLED_ON_CURSOR", "STARTLED")
             and rest_dist > CHASE_TRIGGER_DIST
         ):
-            self.mode = "CHASE_CURSOR"
+            if self.mode in ("IDLE", "SLEEP", "YAWN") and cursor_moved > 25.0:
+                self.mode = "STARTLED"
+                self._startled_timer = 0.56
+                self.facing_left = cursor_x < self.pos_x
+            else:
+                self.mode = "CHASE_CURSOR"
             self.force_sleep = False
             self.idle_elapsed = 0.0
             self.knocked_this_idle = False
+            self._chaos_elapsed = 0.0
             self._rest_cursor = (cursor_x, cursor_y)
 
         # 2b. Digital bug or toy mouse spotted!
@@ -495,13 +612,92 @@ class PetStateMachine:
                         self.set_anim_state("run")
                     elif dist_mouse > 34.0:
                         self._move_toward(mx, my, dt, min_speed=9.0, max_speed=26.0)
-                        self.set_anim_state("run")
+                        self.set_anim_state("pounce" if dist_mouse < 90.0 else "run")
                     else:
                         self._mouse_caught = True
                         self.mode = "CHASE_CURSOR"
                         self.idle_elapsed = 0.0
-                        self.set_anim_state("jump")
+                        self.set_anim_state("pounce")
                         self._speech_event = SpeechEvent("Hap! Dapat tikusnya!", 2.5)
+
+        elif self.mode == "HELLO":
+            self._hello_timer -= dt
+            self.facing_left = False
+            self.set_anim_state("hello")
+            if self._hello_timer <= 0.0:
+                self.mode = "IDLE"
+                self.set_anim_state(self._idle_anim_for_hour(current_hour))
+
+        elif self.mode == "STARTLED":
+            self._startled_timer -= dt
+            self.set_anim_state("startled")
+            if self._startled_timer <= 0.0:
+                self.mode = "CHASE_CURSOR"
+                self.set_anim_state("run")
+
+        elif self.mode == "NUDGE_CURSOR":
+            if self._nudge_phase == "sneak":
+                dist_c = math.hypot(cursor_x - self.pos_x, cursor_y - self.pos_y)
+                if dist_c > 28.0:
+                    self._move_toward(cursor_x, cursor_y, dt, min_speed=1.8, max_speed=4.5)
+                    self.set_anim_state("walk")
+                else:
+                    self._nudge_phase = "swat"
+                    self._nudge_timer = 0.42
+                    self.set_anim_state("paw")
+                    nudge_dx = random.choice((-55.0, 55.0))
+                    nudge_dy = random.uniform(-16.0, 16.0)
+                    self._cursor_nudge_event = CursorNudgeEvent(dx=nudge_dx, dy=nudge_dy)
+                    self._rest_cursor = (cursor_x + nudge_dx, cursor_y + nudge_dy)
+                    self._last_cursor = self._rest_cursor
+            else:
+                self._nudge_timer -= dt
+                self.set_anim_state("paw")
+                if self._nudge_timer <= 0.0:
+                    self.mode = "IDLE"
+                    self.idle_elapsed = 0.0
+                    self.set_anim_state(self._idle_anim_for_hour(current_hour))
+                    self._speech_event = SpeechEvent("Hehe, geser dikit~", 2.5)
+
+        elif self.mode == "PUSH_OBJECT":
+            self._push_timer -= dt
+            if self._push_phase == "stare":
+                self.set_anim_state("idle")
+                if self._push_timer <= 0.0:
+                    self._push_phase = "nudge"
+                    self._push_timer = 0.90
+            elif self._push_phase == "nudge":
+                self.set_anim_state("paw")
+                self._prop_push_dx = 22.0 * dt
+                if self._push_timer <= 0.0:
+                    self._push_phase = "watch"
+                    self._push_timer = 0.70
+                    self._prop_drop = True
+                    self._speech_event = SpeechEvent("Oops... jatuh :3", 2.5)
+            else:
+                self.set_anim_state("idle")
+                if self._push_timer <= 0.0:
+                    self.mode = "IDLE"
+                    self.idle_elapsed = 0.0
+                    self.set_anim_state(self._idle_anim_for_hour(current_hour))
+
+        elif self.mode == "CURLED_ON_CURSOR":
+            cx0, cy0 = self._curled_cursor if self._curled_cursor else (cursor_x, cursor_y)
+            if math.hypot(cursor_x - cx0, cursor_y - cy0) > 35.0:
+                self.mode = "IDLE"
+                self.idle_elapsed = 0.0
+                self._rest_cursor = (cursor_x, cursor_y)
+                self.set_anim_state("jump")
+                self._speech_event = SpeechEvent("Eh bangun!", 2.0)
+            else:
+                dist_c = math.hypot(cursor_x - self.pos_x, cursor_y - self.pos_y)
+                if dist_c > 12.0:
+                    self._move_toward(cursor_x, cursor_y, dt, min_speed=3.5, max_speed=12.0)
+                    self.set_anim_state("walk")
+                else:
+                    self.pos_x = cursor_x
+                    self.pos_y = cursor_y
+                    self.set_anim_state("sleep")
 
         elif self.mode == "WATER_REMINDER":
             self._water_timer -= dt
@@ -535,12 +731,12 @@ class PetStateMachine:
                     dist_bug = math.hypot(bx - self.pos_x, by - self.pos_y)
                     if dist_bug > 34.0:
                         self._move_toward(bx, by, dt, min_speed=8.0, max_speed=24.0)
-                        self.set_anim_state("run")
+                        self.set_anim_state("pounce" if dist_bug < 90.0 else "run")
                     else:
                         self._bug_caught = True
                         self.mode = "IDLE"
                         self.idle_elapsed = 0.0
-                        self.set_anim_state("jump")
+                        self.set_anim_state("pounce")
                         self._speech_event = SpeechEvent("Got it :3", 2.5)
 
         elif self.pomodoro_phase == "break" or self.mode == "BREAK":
@@ -716,6 +912,23 @@ class PetStateMachine:
                         return knock_event
 
                 self.idle_elapsed += dt
+                if self.chaos_mischief_enabled and not self._is_night(current_hour):
+                    self._chaos_elapsed += dt
+                    if self._chaos_elapsed >= 12.0:
+                        self._chaos_elapsed = 0.0
+                        choice = self._chaos_cycle % 3
+                        self._chaos_cycle += 1
+                        if choice == 0:
+                            self.start_nudge_cursor()
+                            return knock_event
+                        elif choice == 1:
+                            self.start_push_object()
+                            return knock_event
+                        else:
+                            self.start_sit_on_cursor(cursor_x, cursor_y)
+                            self._speech_event = SpeechEvent("Lagi mager, geser aja :3", 3.0)
+                            return knock_event
+
                 night = self.auto_mood_enabled and self._is_night(current_hour)
                 sleep_threshold = NIGHT_SLEEP_AFTER_IDLE_SEC if night else SLEEP_AFTER_IDLE_SEC
 
