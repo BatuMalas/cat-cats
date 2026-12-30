@@ -16,6 +16,8 @@ from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from state_machine import ANIM_STATES, DigitalBug, FallingLetter, FallingProp, KnockEvent, PetStateMachine, ToyMouse
 
+__version__ = "1.0.0"
+
 CHARACTER_LABELS = {
     "black": "Kucing Hitam",
     "orange": "Kucing Oren",
@@ -1126,10 +1128,14 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
     """Create a clean, grouped Windows system tray icon and control menu."""
     icon_path = get_character_icon(assets_dir, pet.character)
     tray = QSystemTrayIcon(QIcon(str(icon_path)) if icon_path else QIcon(), parent=app)
-    tray.setToolTip("Cat-Cats Desktop Pet")
+    tray.setToolTip(f"Cat-Cats v{__version__}")
     pet.tray = tray
 
     menu = QMenu()
+    version_action = QAction(f"Cat-Cats v{__version__}", menu)
+    version_action.setEnabled(False)
+    menu.addAction(version_action)
+    menu.addSeparator()
 
     pause_action = QAction("Jeda / Lanjutkan", menu)
     pause_action.setCheckable(True)
