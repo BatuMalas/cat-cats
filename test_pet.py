@@ -249,7 +249,19 @@ class TestInteractiveTypingCat(unittest.TestCase):
                 caught = True
                 break
         self.assertTrue(caught)
-        self.assertEqual(sm.mode, "CHASE_CURSOR")
+        self.assertEqual(sm.state, "pounce")
+        # Even after mouse despawns (mouse_prey_pos=None), catch_hold keeps pounce playing!
+        sm.step(100.0, 700.0, 0.1, self.counts, mouse_prey_pos=None, hour=14)
+        self.assertEqual(sm.mode, "CHASE_MOUSE")
+        self.assertEqual(sm.state, "pounce")
+        # Finish pounce catch_hold (~0.48s) -> returns to CHASE_CURSOR
+        returned = False
+        for _ in range(6):
+            sm.step(100.0, 700.0, 0.1, self.counts, mouse_prey_pos=None, hour=14)
+            if sm.mode == "CHASE_CURSOR":
+                returned = True
+                break
+        self.assertTrue(returned)
         ev = sm.pop_speech_event()
         self.assertIsNotNone(ev)
         self.assertIn("tikus", ev.text.lower())

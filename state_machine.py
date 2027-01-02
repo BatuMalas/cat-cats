@@ -633,7 +633,15 @@ class PetStateMachine:
                 self.set_anim_state(self._idle_anim_for_hour(current_hour))
 
         elif self.mode == "CHASE_MOUSE":
-            if mouse_prey_pos is None:
+            if self._mouse_phase == "catch_hold":
+                self._mouse_phase_timer -= dt
+                self.pos_x += (-45.0 if self.facing_left else 45.0) * dt
+                self.set_anim_state("pounce")
+                if self._mouse_phase_timer <= 0.0:
+                    self.mode = "CHASE_CURSOR"
+                    self.idle_elapsed = 0.0
+                    self._rest_cursor = (cursor_x, cursor_y)
+            elif mouse_prey_pos is None:
                 self.mode = "CHASE_CURSOR"
                 self.set_anim_state("walk")
             else:
@@ -655,17 +663,17 @@ class PetStateMachine:
                     self._mouse_chase_timer = max(0.0, self._mouse_chase_timer - dt)
                     dist_mouse = math.hypot(mx - self.pos_x, my - self.pos_y)
                     if self._mouse_chase_timer > 0.0:
-                        # Follow behind the scurrying mouse smoothly without jittering
-                        if dist_mouse > 48.0:
+                        # Keep ~75px behind the scurrying mouse so the final lunge has a clear slide
+                        if dist_mouse > 75.0:
                             self._move_toward(mx, my, dt, min_speed=8.0, max_speed=24.0)
                         self.set_anim_state("run")
                     elif dist_mouse > 34.0:
-                        self._move_toward(mx, my, dt, min_speed=9.0, max_speed=26.0)
-                        self.set_anim_state("pounce" if dist_mouse < 90.0 else "run")
+                        self._move_toward(mx, my, dt, min_speed=14.0, max_speed=28.0)
+                        self.set_anim_state("pounce" if dist_mouse < 110.0 else "run")
                     else:
                         self._mouse_caught = True
-                        self.mode = "CHASE_CURSOR"
-                        self.idle_elapsed = 0.0
+                        self._mouse_phase = "catch_hold"
+                        self._mouse_phase_timer = 0.48
                         self.set_anim_state("pounce")
                         self._speech_event = SpeechEvent("Hap! Dapat tikusnya!", 2.5)
 
@@ -765,7 +773,15 @@ class PetStateMachine:
                 self.set_anim_state(self._idle_anim_for_hour(current_hour))
 
         elif self.mode == "CATCH_BUG":
-            if bug_pos is None:
+            if self._bug_phase == "catch_hold":
+                self._bug_phase_timer -= dt
+                self.pos_x += (-45.0 if self.facing_left else 45.0) * dt
+                self.set_anim_state("pounce")
+                if self._bug_phase_timer <= 0.0:
+                    self.mode = "IDLE"
+                    self.idle_elapsed = 0.0
+                    self.set_anim_state(self._idle_anim_for_hour(current_hour))
+            elif bug_pos is None:
                 self.mode = "IDLE"
                 self.set_anim_state(self._idle_anim_for_hour(current_hour))
             else:
@@ -788,12 +804,12 @@ class PetStateMachine:
                 else:
                     dist_bug = math.hypot(bx - self.pos_x, by - self.pos_y)
                     if dist_bug > 34.0:
-                        self._move_toward(bx, by, dt, min_speed=8.0, max_speed=24.0)
-                        self.set_anim_state("pounce" if dist_bug < 90.0 else "run")
+                        self._move_toward(bx, by, dt, min_speed=12.0, max_speed=26.0)
+                        self.set_anim_state("pounce" if dist_bug < 110.0 else "run")
                     else:
                         self._bug_caught = True
-                        self.mode = "IDLE"
-                        self.idle_elapsed = 0.0
+                        self._bug_phase = "catch_hold"
+                        self._bug_phase_timer = 0.48
                         self.set_anim_state("pounce")
                         self._speech_event = SpeechEvent("Got it :3", 2.5)
 
