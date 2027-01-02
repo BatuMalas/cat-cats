@@ -26,6 +26,7 @@ ANIM_STATES = (
     "hello",
     "startled",
     "pounce",
+    "dizzy",
 )
 
 FRAME_INTERVAL_SEC = {
@@ -47,6 +48,7 @@ FRAME_INTERVAL_SEC = {
     "hello": 0.42,
     "startled": 0.14,
     "pounce": 0.12,
+    "dizzy": 0.14,
 }
 
 STOP_DISTANCE = 45.0
@@ -225,6 +227,10 @@ class PetStateMachine:
         self.jump_cooldown = 0.0
         self._hello_timer = 1.7 if play_hello_on_start else 0.0
         self._startled_timer = 0.0
+        self._startled_cooldown = 0.0
+        self._dizzy_timer = 0.0
+        self._orbit_angle = 0.0
+        self._last_orbit_theta: float | None = None
 
         self.paused = False
         self.force_sleep = False
@@ -237,6 +243,7 @@ class PetStateMachine:
         self.yarn_on_scroll_enabled = True
         self.mouse_prey_enabled = True
         self.chaos_mischief_enabled = True
+        self.typing_chat_enabled = True
 
         self._vibe_grace_timer = 0.0
         self._zoomies_offset_x = 0.0
@@ -282,6 +289,8 @@ class PetStateMachine:
         self._swipe_elapsed = 0.0
         self._slap_emitted = False
         self._typing_active_timer = 0.0
+        self._typed_buffer = ""
+        self._typed_bubble_timer = 0.0
 
         self._last_cursor: tuple[float, float] | None = None
         self._rest_cursor: tuple[float, float] | None = None
@@ -441,6 +450,8 @@ class PetStateMachine:
 
         if self.jump_cooldown > 0.0:
             self.jump_cooldown = max(0.0, self.jump_cooldown - dt)
+        if self._startled_cooldown > 0.0:
+            self._startled_cooldown = max(0.0, self._startled_cooldown - dt)
 
         if typed_char:
             self.last_typed_char = typed_char
@@ -519,7 +530,43 @@ class PetStateMachine:
                 self.frame_index = (self.frame_index + 1) % count
                 self.anim_elapsed = 0.0
 
-        # 2. Mouse movement beyond threshold triggers STARTLED -> CHASE_CURSOR
+            if self.typing_chat_enabled:
+                if typed_char == "\b":
+                    self._typed_buffer = self._typed_buffer[:-1]
+                elif typed_char:
+                    self._typed_buffer = (self._typed_buffer + typed_char)[-14:]
+                self._typed_bubble_timer = 1.8
+                bubble_text = self._typed_buffer.strip() if self._typed_buffer.strip() else "tap tap..."
+                self._speech_event = SpeechEvent(bubble_text, 1.8)
+
+        if self._typed_bubble_timer > 0.0:
+            self._typed_bubble_timer -= dt
+            if self._typed_bubble_timer <= 0.0:
+                self._typed_buffer = ""
+
+        # 1b. Circling mouse around the cat triggers DIZZY
+        if self.mode not in ("DIZZY", "BREAK", "LASER_ZOOMIES", "STASH", "TOSS"):
+            dist_orbit = math.hypot(cursor_x - self.pos_x, cursor_y - self.pos_y)
+            if 20.0 < dist_orbit < 260.0 and cursor_moved > 2.0:
+                theta = math.atan2(cursor_y - self.pos_y, cursor_x - self.pos_x)
+                if self._last_orbit_theta is not None:
+                    dtheta = (theta - self._last_orbit_theta + math.pi) % (2.0 * math.pi) - math.pi
+                    self._orbit_angle += dtheta
+                self._last_orbit_theta = theta
+            else:
+                self._last_orbit_theta = None
+
+            self._orbit_angle *= max(0.0, 1.0 - dt * 0.45)
+            if abs(self._orbit_angle) >= 1.8 * 2.0 * math.pi:
+                self._orbit_angle = 0.0
+                self._last_orbit_theta = None
+                self.mode = "DIZZY"
+                self._dizzy_timer = 2.8
+                self.force_sleep = False
+                self.set_anim_state("dizzy")
+                self._speech_event = SpeechEvent("Pusing... @_@", 2.5)
+
+        # 2. Mouse movement beyond threshold triggers STARTLED (only on fast close flick) -> CHASE_CURSOR
         rest_dist = math.hypot(cursor_x - self._rest_cursor[0], cursor_y - self._rest_cursor[1])
         if (
             not key_pressed
@@ -527,12 +574,14 @@ class PetStateMachine:
             and not paste_triggered
             and self.pomodoro_phase is None
             and not self.laser_active
-            and self.mode not in ("STASH", "TOSS", "CATCH_BUG", "CHASE_MOUSE", "CURLED_ON_CURSOR", "STARTLED")
+            and self.mode not in ("STASH", "TOSS", "CATCH_BUG", "CHASE_MOUSE", "CURLED_ON_CURSOR", "STARTLED", "DIZZY")
             and rest_dist > CHASE_TRIGGER_DIST
         ):
-            if self.mode in ("IDLE", "SLEEP", "YAWN") and cursor_moved > 25.0:
+            dist_to_cat = math.hypot(cursor_x - self.pos_x, cursor_y - self.pos_y)
+            if self.mode in ("IDLE", "SLEEP", "YAWN") and self._startled_cooldown <= 0.0 and cursor_moved > 95.0 and dist_to_cat < 220.0:
                 self.mode = "STARTLED"
                 self._startled_timer = 0.56
+                self._startled_cooldown = 15.0
                 self.facing_left = cursor_x < self.pos_x
             else:
                 self.mode = "CHASE_CURSOR"
@@ -634,6 +683,15 @@ class PetStateMachine:
             if self._startled_timer <= 0.0:
                 self.mode = "CHASE_CURSOR"
                 self.set_anim_state("run")
+
+        elif self.mode == "DIZZY":
+            self._dizzy_timer -= dt
+            self.set_anim_state("dizzy")
+            if self._dizzy_timer <= 0.0:
+                self.mode = "IDLE"
+                self.idle_elapsed = 0.0
+                self._rest_cursor = (cursor_x, cursor_y)
+                self.set_anim_state(self._idle_anim_for_hour(current_hour))
 
         elif self.mode == "NUDGE_CURSOR":
             if self._nudge_phase == "sneak":

@@ -158,6 +158,10 @@ class GlobalKeyPoller:
                         pressed_now = True
                         if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39:
                             typed_char = chr(vk)
+                        elif vk == 0x20:
+                            typed_char = " "
+                        elif vk == 0x08:
+                            typed_char = "\b"
 
         self._prev_down = current_down
         return pressed_now, typed_char, laser_toggle, copy_triggered, paste_triggered
@@ -1218,6 +1222,7 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
         ("Ngejar Tikus", pet.machine.mouse_prey_enabled, lambda c: setattr(pet.machine, "mouse_prey_enabled", c)),
         ("Pengingat Waktu && Minum", pet.machine.reminders_enabled, lambda c: setattr(pet.machine, "reminders_enabled", c)),
         ("Keisengan Kucing (Geser/Dorong)", pet.machine.chaos_mischief_enabled, lambda c: setattr(pet.machine, "chaos_mischief_enabled", c)),
+        ("Chat Huruf saat Mengetik", pet.machine.typing_chat_enabled, lambda c: setattr(pet.machine, "typing_chat_enabled", c)),
         ("Mode Debug / Hitbox", pet.debug_mode, pet.set_debug_mode),
     ]
     for label, initial, callback in toggles:
@@ -1281,7 +1286,7 @@ def _resource_root() -> Path:
 
 def main() -> int:
     assets_dir = _resource_root() / "assets"
-    if not (assets_dir / "black" / "pounce_0.png").exists():
+    if not (assets_dir / "black" / "dizzy_0.png").exists():
         from generate_sprites import build_sprites
 
         build_sprites(assets_dir)

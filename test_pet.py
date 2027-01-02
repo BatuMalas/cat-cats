@@ -1,5 +1,6 @@
 """Unit tests for the Interactive Typing Cat state machine, physics, and sprites."""
 
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -311,17 +312,55 @@ class TestInteractiveTypingCat(unittest.TestCase):
 
         # Finish hello -> IDLE
         for _ in range(10):
-            sm.step(100.0, 100.0, 0.2, self.counts, hour=14)
+            sm.step(480.0, 500.0, 0.2, self.counts, hour=14)
         self.assertEqual(sm.mode, "IDLE")
 
-        # Sudden mouse move -> STARTLED -> CHASE_CURSOR
-        sm.step(300.0, 100.0, 0.016, self.counts, hour=14)
-        self.assertEqual(sm.mode, "STARTLED")
-        self.assertEqual(sm.state, "startled")
+        # Gentle move -> CHASE_CURSOR (not startled)
+        sm.step(510.0, 500.0, 0.016, self.counts, hour=14)
+        sm.step(560.0, 500.0, 0.016, self.counts, hour=14)
+        self.assertEqual(sm.mode, "CHASE_CURSOR")
+
+        # Fast close flick from IDLE -> STARTLED -> CHASE_CURSOR
+        sm2 = PetStateMachine(start_x=500.0, start_y=500.0)
+        sm2.step(460.0, 500.0, 0.016, self.counts, hour=14)
+        sm2.step(600.0, 500.0, 0.016, self.counts, hour=14)
+        self.assertEqual(sm2.mode, "STARTLED")
+        self.assertEqual(sm2.state, "startled")
 
         for _ in range(5):
-            sm.step(300.0, 100.0, 0.15, self.counts, hour=14)
-        self.assertEqual(sm.mode, "CHASE_CURSOR")
+            sm2.step(600.0, 500.0, 0.15, self.counts, hour=14)
+        self.assertEqual(sm2.mode, "CHASE_CURSOR")
+
+    def test_dizzy_when_mouse_circles_cat(self) -> None:
+        sm = PetStateMachine(start_x=500.0, start_y=500.0)
+        # Circle mouse 3 times around the cat at radius 80px
+        for step_idx in range(36):
+            angle = (step_idx / 12.0) * 2.0 * math.pi
+            cx = 500.0 + 80.0 * math.cos(angle)
+            cy = 500.0 + 80.0 * math.sin(angle)
+            sm.step(cx, cy, 0.03, self.counts, hour=14)
+            if sm.mode == "DIZZY":
+                break
+        self.assertEqual(sm.mode, "DIZZY")
+        self.assertEqual(sm.state, "dizzy")
+        ev = sm.pop_speech_event()
+        self.assertIsNotNone(ev)
+        self.assertIn("pusing", ev.text.lower())
+
+    def test_typing_chat_bubble_shows_typed_letters(self) -> None:
+        sm = PetStateMachine(start_x=1200.0, start_y=700.0, corner_x=1200.0, corner_y=700.0)
+        for ch in ("H", "I", " "):
+            sm.step(100.0, 100.0, 0.016, self.counts, key_pressed=True, typed_char=ch)
+        sm.step(100.0, 100.0, 0.016, self.counts, key_pressed=True, typed_char="!")
+        ev = sm.pop_speech_event()
+        self.assertIsNotNone(ev)
+        self.assertEqual(ev.text, "HI !")
+
+        # Backspace removes last character
+        sm.step(100.0, 100.0, 0.016, self.counts, key_pressed=True, typed_char="\b")
+        ev2 = sm.pop_speech_event()
+        self.assertIsNotNone(ev2)
+        self.assertEqual(ev2.text, "HI")
 
     def test_pomodoro_focus_to_break_coffee(self) -> None:
         sm = PetStateMachine(start_x=1200.0, start_y=700.0, corner_x=1200.0, corner_y=700.0)

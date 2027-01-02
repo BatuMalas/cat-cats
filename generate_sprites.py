@@ -529,6 +529,30 @@ def build_sprites(output_root: Path) -> None:
                 _draw_head(draw, pal, hx=15, hy=13)
             _finalize(img, pal).save(char_dir / f"pounce_{i}.png")
 
+        # 19. DIZZY (4 frames: wobbly head + swirly eyes + spinning stars)
+        star_col = (255, 217, 61, 255)
+        for i in range(4):
+            img, draw = _new_canvas()
+            wobble = (-1, 0, 1, 0)[i]
+            _draw_tail(draw, pal, [(9, 25), (6, 23), (5, 19), (7, 16)])
+            draw.rectangle([9, 18, 18, 26], fill=pal["body"])
+            draw.rectangle([10, 16, 17, 25], fill=pal["body"])
+            draw.rectangle([15, 24, 17, 27], fill=pal["body"])
+            draw.rectangle([18, 24, 20, 27], fill=pal["body"])
+            _draw_head(draw, pal, hx=12 + wobble, hy=9, sleeping=True)
+            # Swirly dizzy eyes (@_@)
+            draw.rectangle([15 + wobble, 13, 17 + wobble, 15], fill=(255, 255, 255, 255))
+            draw.rectangle([20 + wobble, 13, 22 + wobble, 15], fill=(255, 255, 255, 255))
+            draw.point((16 + wobble + (i % 2), 14), fill=pal["pupil"])
+            draw.point((21 + wobble + ((i + 1) % 2), 14), fill=pal["pupil"])
+            # Orbiting stars above head
+            sx1 = 13 + (i * 3) % 10
+            sx2 = 23 - (i * 3) % 10
+            draw.point((sx1, 3 + (i % 2)), fill=star_col)
+            draw.point((sx1 + 1, 4 + (i % 2)), fill=star_col)
+            draw.point((sx2, 5 - (i % 2)), fill=(165, 216, 255, 255))
+            _finalize(img, pal).save(char_dir / f"dizzy_{i}.png")
+
 
 if __name__ == "__main__":
     assets_dir = Path(__file__).parent / "assets"
