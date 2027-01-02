@@ -717,9 +717,9 @@ class DesktopPet(QWidget):
         self._falling_widgets: list[FallingLetterWidget] = []
         self._prop_widgets: list[PropWidget] = []
         self._active_prop_widget: PropWidget | None = None
-        self._laser_widget = LaserDotWidget()
+        self._laser_widget: LaserDotWidget | None = None
         self._laser_action: QAction | None = None
-        self._speech_widget = SpeechBubbleWidget()
+        self._speech_widget: SpeechBubbleWidget | None = None
         self._speech_timer = 0.0
         self._bug_widget: BugWidget | None = None
         self._bug_spawn_timer = random.uniform(45.0, 75.0)
@@ -751,13 +751,14 @@ class DesktopPet(QWidget):
         self.setFixedSize(self.size_px, self.size_px)
 
         screen_geom = QApplication.primaryScreen().availableGeometry()
+        self._screen_geom = screen_geom
         corner_x = float(screen_geom.right() - self.size_px // 2 - 16)
         corner_y = float(screen_geom.bottom() - self.size_px // 2 - 8)
         self._screen_width = float(screen_geom.width())
         self._screen_height = float(screen_geom.height())
         self._screen_bottom = float(screen_geom.bottom())
         self.debug_mode = False
-        self._debug_overlay = DebugOverlayWidget(screen_geom)
+        self._debug_overlay: DebugOverlayWidget | None = None
         self._fps_ema = 60.0
 
         self.machine = PetStateMachine(
@@ -823,19 +824,44 @@ class DesktopPet(QWidget):
         self.machine.laser_active = enabled
         if self._laser_action is not None and self._laser_action.isChecked() != enabled:
             self._laser_action.setChecked(enabled)
-        if enabled and not self._hidden_by_fullscreen:
-            cursor = QCursor.pos()
-            self._laser_widget.move_to_cursor(cursor.x(), cursor.y())
-            self._laser_widget.show()
-        else:
+        if enabled:
+            if self._laser_widget is None:
+                self._laser_widget = LaserDotWidget()
+            if not self._hidden_by_fullscreen:
+                cursor = QCursor.pos()
+                self._laser_widget.move_to_cursor(cursor.x(), cursor.y())
+                self._laser_widget.show()
+        elif self._laser_widget is not None:
             self._laser_widget.hide()
 
     def set_debug_mode(self, enabled: bool) -> None:
         self.debug_mode = enabled
-        if enabled and not self._hidden_by_fullscreen:
-            self._debug_overlay.show()
-        else:
+        if enabled:
+            if self._debug_overlay is None:
+                self._debug_overlay = DebugOverlayWidget(self._screen_geom)
+            if not self._hidden_by_fullscreen:
+                self._debug_overlay.show()
+        elif self._debug_overlay is not None:
             self._debug_overlay.hide()
+
+    def shutdown(self) -> None:
+        """Stop timers, unhook global mouse hook, and close all overlays cleanly."""
+        self.timer.stop()
+        self._scroll_hook.uninstall()
+        if self.tray is not None:
+            self.tray.hide()
+        for w in (
+            self._laser_widget,
+            self._debug_overlay,
+            self._speech_widget,
+            self._bug_widget,
+            self._mouse_widget,
+            *self._falling_widgets,
+            *self._prop_widgets,
+        ):
+            if w is not None:
+                w.close()
+        self.close()
 
     def set_pet_size(self, size_px: int) -> None:
         self.size_px = size_px
@@ -912,25 +938,25 @@ class DesktopPet(QWidget):
             if fullscreen_active and not self._hidden_by_fullscreen:
                 self._hidden_by_fullscreen = True
                 self.hide()
-                self._laser_widget.hide()
-                self._debug_overlay.hide()
-                self._speech_widget.hide()
-                if self._bug_widget is not None:
-                    self._bug_widget.hide()
-                if self._mouse_widget is not None:
-                    self._mouse_widget.hide()
-                for widget in self._falling_widgets:
-                    widget.hide()
-                for widget in self._prop_widgets:
-                    widget.hide()
+                for w in (
+                    self._laser_widget,
+                    self._debug_overlay,
+                    self._speech_widget,
+                    self._bug_widget,
+                    self._mouse_widget,
+                    *self._falling_widgets,
+                    *self._prop_widgets,
+                ):
+                    if w is not None:
+                        w.hide()
             elif not fullscreen_active and self._hidden_by_fullscreen:
                 self._hidden_by_fullscreen = False
                 self.show()
-                if self.machine.laser_active:
+                if self.machine.laser_active and self._laser_widget is not None:
                     self._laser_widget.show()
-                if self.debug_mode:
+                if self.debug_mode and self._debug_overlay is not None:
                     self._debug_overlay.show()
-                if self._speech_timer > 0.0:
+                if self._speech_timer > 0.0 and self._speech_widget is not None:
                     self._speech_widget.show()
                 if self._bug_widget is not None:
                     self._bug_widget.show()
@@ -983,7 +1009,7 @@ class DesktopPet(QWidget):
                 self._despawn_mouse_prey()
 
         cursor = QCursor.pos()
-        if self.machine.laser_active:
+        if self.machine.laser_active and self._laser_widget is not None:
             self._laser_widget.move_to_cursor(cursor.x(), cursor.y())
 
         key_pressed, typed_char, laser_toggle, copy_triggered, paste_triggered = self._key_poller.poll()
@@ -1054,12 +1080,14 @@ class DesktopPet(QWidget):
 
         speech = self.machine.pop_speech_event()
         if speech is not None:
+            if self._speech_widget is None:
+                self._speech_widget = SpeechBubbleWidget()
             self._speech_widget.set_message(speech.text)
             self._speech_timer = speech.duration
             self._speech_widget.follow(self.machine.pos_x, self.machine.pos_y, self.size_px)
             self._speech_widget.show()
 
-        if self._speech_timer > 0.0:
+        if self._speech_timer > 0.0 and self._speech_widget is not None:
             self._speech_timer -= dt
             if self._speech_timer <= 0.0:
                 self._speech_widget.hide()
@@ -1105,7 +1133,7 @@ class DesktopPet(QWidget):
 
         inst_fps = 1.0 / max(dt, 0.001)
         self._fps_ema = self._fps_ema * 0.9 + inst_fps * 0.1
-        if self.debug_mode:
+        if self.debug_mode and self._debug_overlay is not None:
             self._debug_overlay.update_state(
                 self.machine.pos_x,
                 self.machine.pos_y,
@@ -1271,7 +1299,7 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
 
     menu.addSeparator()
     quit_action = QAction("Keluar", menu)
-    quit_action.triggered.connect(app.quit)
+    quit_action.triggered.connect(lambda: (pet.shutdown(), app.quit()))
     menu.addAction(quit_action)
 
     tray.setContextMenu(menu)
@@ -1296,7 +1324,7 @@ def main() -> int:
 
     pet = DesktopPet(assets_dir=assets_dir, character="black", size_px=96)
     tray = build_tray_icon(app, pet, assets_dir)
-    app.aboutToQuit.connect(pet._scroll_hook.uninstall)
+    app.aboutToQuit.connect(pet.shutdown)
     pet.show()
     app._tray = tray  # type: ignore[attr-defined]
     return app.exec()
