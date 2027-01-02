@@ -374,6 +374,41 @@ class TestInteractiveTypingCat(unittest.TestCase):
         self.assertIsNotNone(ev2)
         self.assertEqual(ev2.text, "HI")
 
+    def test_eye_care_and_stretch_reminders_with_cooldown(self) -> None:
+        sm = PetStateMachine(start_x=500.0, start_y=500.0)
+        # Advance 20 minutes -> triggers EYE_CARE
+        sm._eyecare_elapsed = 20 * 60 - 0.1
+        sm.step(500.0, 500.0, 0.2, self.counts, hour=14)
+        self.assertEqual(sm.mode, "EYE_CARE")
+        self.assertEqual(sm.state, "eyecare")
+        ev = sm.pop_speech_event()
+        self.assertIsNotNone(ev)
+        self.assertIn("20", ev.text)
+
+        # Even if stretch reaches 60 min immediately, cooldown prevents back-to-back spam
+        sm._stretch_elapsed = 60 * 60
+        sm.step(500.0, 500.0, 0.2, self.counts, hour=14)
+        self.assertNotEqual(sm.mode, "STRETCH")
+
+        # Direct trigger_stretch works and plays stretch animation
+        sm.trigger_stretch()
+        self.assertEqual(sm.mode, "STRETCH")
+        self.assertEqual(sm.state, "stretch")
+
+    def test_dog_characters_discovered_and_bark(self) -> None:
+        chars = discover_characters(Path(__file__).parent / "assets")
+        for dog in ("golden", "poodle", "spike"):
+            self.assertIn(dog, chars)
+
+        sm = PetStateMachine(start_x=500.0, start_y=500.0)
+        sm.is_dog = True
+        sm.knocked_this_idle = True
+        sm._meow_elapsed = 24.9
+        sm.step(500.0, 500.0, 0.2, self.counts, hour=14)
+        ev = sm.pop_speech_event()
+        self.assertIsNotNone(ev)
+        self.assertIn(ev.text, ("Woof~", "Arf!", "Guk~"))
+
     def test_pomodoro_focus_to_break_coffee(self) -> None:
         sm = PetStateMachine(start_x=1200.0, start_y=700.0, corner_x=1200.0, corner_y=700.0)
         sm.start_pomodoro(focus_sec=1.0, break_sec=2.0)

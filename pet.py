@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import POINTER, byref, c_float, c_uint, c_void_p, HRESULT, wintypes
+import json
 import random
 import sys
 import time
@@ -12,7 +13,18 @@ from pathlib import Path
 
 from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QColor, QCursor, QFont, QIcon, QPainter, QPixmap, QTransform
-from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
+from PyQt6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QSystemTrayIcon,
+    QVBoxLayout,
+    QWidget,
+)
 
 from state_machine import ANIM_STATES, DigitalBug, FallingLetter, FallingProp, KnockEvent, PetStateMachine, ToyMouse
 
@@ -22,7 +34,11 @@ CHARACTER_LABELS = {
     "black": "Kucing Hitam",
     "orange": "Kucing Oren",
     "white": "Kucing Putih",
+    "golden": "Anjing Golden",
+    "poodle": "Anjing Poodle",
+    "spike": "Anjing Spike",
 }
+DOG_CHARACTERS = {"golden", "poodle", "spike"}
 SIZES = {
     "Kecil (64px)": 64,
     "Sedang (96px)": 96,
@@ -664,6 +680,75 @@ class PropWidget(QWidget):
             painter.drawEllipse(0, -10, 7, 11)
 
 
+class QuickNoteWidget(QWidget):
+    """Interactive floating 3-item quick to-do note toggled by double-clicking tray icon."""
+
+    def __init__(self, notes_path: Path | None = None) -> None:
+        super().__init__()
+        self.notes_path = notes_path or (Path.home() / ".cat_cats_notes.json")
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setFixedSize(268, 172)
+        self.setStyleSheet(
+            "QWidget { background-color: #1b1e2b; color: #eceff4; border: 1px solid #3b4252; border-radius: 8px; }"
+            "QLabel { border: none; font-weight: bold; font-size: 12px; color: #ffd93d; }"
+            "QPushButton { border: none; background: transparent; color: #d8dee9; font-weight: bold; font-size: 13px; }"
+            "QPushButton:hover { color: #ff6b8b; }"
+            "QLineEdit { background: #262a3a; border: 1px solid #3b4252; border-radius: 4px; padding: 3px 6px; font-size: 11px; }"
+            "QCheckBox { border: none; }"
+        )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setSpacing(6)
+
+        header = QHBoxLayout()
+        header.addWidget(QLabel("Quick To-Do (Maks 3)"))
+        header.addStretch()
+        close_btn = QPushButton("×")
+        close_btn.setFixedSize(20, 20)
+        close_btn.clicked.connect(self.hide)
+        header.addWidget(close_btn)
+        layout.addLayout(header)
+
+        self._rows: list[tuple[QCheckBox, QLineEdit]] = []
+        saved = self._load_notes()
+        for idx in range(3):
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            cb = QCheckBox()
+            edit = QLineEdit()
+            edit.setPlaceholderText(f"Tugas prioritas {idx + 1}...")
+            if idx < len(saved):
+                cb.setChecked(bool(saved[idx].get("done", False)))
+                edit.setText(str(saved[idx].get("text", "")))
+            cb.toggled.connect(self._save_notes)
+            edit.textChanged.connect(self._save_notes)
+            row.addWidget(cb)
+            row.addWidget(edit)
+            layout.addLayout(row)
+            self._rows.append((cb, edit))
+
+        geom = QApplication.primaryScreen().availableGeometry()
+        self.move(geom.right() - self.width() - 16, geom.bottom() - self.height() - 16)
+
+    def _load_notes(self) -> list[dict]:
+        try:
+            if self.notes_path.exists():
+                data = json.loads(self.notes_path.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    return data[:3]
+        except Exception:
+            pass
+        return []
+
+    def _save_notes(self) -> None:
+        try:
+            data = [{"done": cb.isChecked(), "text": edit.text()} for cb, edit in self._rows]
+            self.notes_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+
 class FallingLetterWidget(QWidget):
     """Click-through overlay widget that renders a slapped letter falling with gravity."""
 
@@ -720,6 +805,7 @@ class DesktopPet(QWidget):
         self._laser_widget: LaserDotWidget | None = None
         self._laser_action: QAction | None = None
         self._speech_widget: SpeechBubbleWidget | None = None
+        self._quick_note: QuickNoteWidget | None = None
         self._speech_timer = 0.0
         self._bug_widget: BugWidget | None = None
         self._bug_spawn_timer = random.uniform(45.0, 75.0)
@@ -781,6 +867,7 @@ class DesktopPet(QWidget):
 
     def load_character(self, character: str) -> None:
         self.character = character
+        self.machine.is_dog = character in DOG_CHARACTERS
         char_dir = self.assets_dir / character
         self.sprites = {"right": {}, "left": {}}
         self.frame_counts = {}
@@ -844,6 +931,16 @@ class DesktopPet(QWidget):
         elif self._debug_overlay is not None:
             self._debug_overlay.hide()
 
+    def toggle_quick_note(self) -> None:
+        if self._quick_note is None:
+            self._quick_note = QuickNoteWidget()
+        if self._quick_note.isVisible():
+            self._quick_note.hide()
+        else:
+            self._quick_note.show()
+            self._quick_note.raise_()
+            self._quick_note.activateWindow()
+
     def shutdown(self) -> None:
         """Stop timers, unhook global mouse hook, and close all overlays cleanly."""
         self.timer.stop()
@@ -854,6 +951,7 @@ class DesktopPet(QWidget):
             self._laser_widget,
             self._debug_overlay,
             self._speech_widget,
+            self._quick_note,
             self._bug_widget,
             self._mouse_widget,
             *self._falling_widgets,
@@ -1206,6 +1304,18 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
     test_reminder_action.triggered.connect(lambda: pet.machine.trigger_time_reminder(0))
     actions_menu.addAction(test_reminder_action)
 
+    test_eye_action = QAction("Tes Pengingat Mata (20-20-20)", actions_menu)
+    test_eye_action.triggered.connect(pet.machine.trigger_eye_care)
+    actions_menu.addAction(test_eye_action)
+
+    test_stretch_action = QAction("Tes Peregangan (Stretch)", actions_menu)
+    test_stretch_action.triggered.connect(pet.machine.trigger_stretch)
+    actions_menu.addAction(test_stretch_action)
+
+    quick_note_action = QAction("Catatan Mini (To-Do)", actions_menu)
+    quick_note_action.triggered.connect(pet.toggle_quick_note)
+    actions_menu.addAction(quick_note_action)
+
     actions_menu.addSeparator()
     sleep_action = QAction("Tidur Sekarang (ZZZ)", actions_menu)
 
@@ -1249,6 +1359,8 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
         ("Main Bola Benang saat Scroll", pet.machine.yarn_on_scroll_enabled, lambda c: setattr(pet.machine, "yarn_on_scroll_enabled", c)),
         ("Ngejar Tikus", pet.machine.mouse_prey_enabled, lambda c: setattr(pet.machine, "mouse_prey_enabled", c)),
         ("Pengingat Waktu && Minum", pet.machine.reminders_enabled, lambda c: setattr(pet.machine, "reminders_enabled", c)),
+        ("Pengingat Mata (20-20-20)", pet.machine.eyecare_enabled, lambda c: setattr(pet.machine, "eyecare_enabled", c)),
+        ("Pengingat Peregangan (Stretch)", pet.machine.stretch_enabled, lambda c: setattr(pet.machine, "stretch_enabled", c)),
         ("Keisengan Kucing (Geser/Dorong)", pet.machine.chaos_mischief_enabled, lambda c: setattr(pet.machine, "chaos_mischief_enabled", c)),
         ("Chat Huruf saat Mengetik", pet.machine.typing_chat_enabled, lambda c: setattr(pet.machine, "typing_chat_enabled", c)),
         ("Mode Debug / Hitbox", pet.debug_mode, pet.set_debug_mode),
@@ -1303,6 +1415,9 @@ def build_tray_icon(app: QApplication, pet: DesktopPet, assets_dir: Path) -> QSy
     menu.addAction(quit_action)
 
     tray.setContextMenu(menu)
+    tray.activated.connect(
+        lambda reason: pet.toggle_quick_note() if reason == QSystemTrayIcon.ActivationReason.DoubleClick else None
+    )
     tray.show()
     return tray
 
@@ -1314,7 +1429,7 @@ def _resource_root() -> Path:
 
 def main() -> int:
     assets_dir = _resource_root() / "assets"
-    if not (assets_dir / "black" / "dizzy_0.png").exists():
+    if not (assets_dir / "black" / "stretch_0.png").exists():
         from generate_sprites import build_sprites
 
         build_sprites(assets_dir)

@@ -27,6 +27,8 @@ ANIM_STATES = (
     "startled",
     "pounce",
     "dizzy",
+    "eyecare",
+    "stretch",
 )
 
 FRAME_INTERVAL_SEC = {
@@ -49,6 +51,8 @@ FRAME_INTERVAL_SEC = {
     "startled": 0.14,
     "pounce": 0.12,
     "dizzy": 0.14,
+    "eyecare": 0.45,
+    "stretch": 0.35,
 }
 
 STOP_DISTANCE = 45.0
@@ -244,6 +248,9 @@ class PetStateMachine:
         self.mouse_prey_enabled = True
         self.chaos_mischief_enabled = True
         self.typing_chat_enabled = True
+        self.eyecare_enabled = True
+        self.stretch_enabled = True
+        self.is_dog = False
 
         self._vibe_grace_timer = 0.0
         self._zoomies_offset_x = 0.0
@@ -253,6 +260,11 @@ class PetStateMachine:
         self._yarn_timer = 0.0
         self._water_timer = 0.0
         self._water_elapsed = 0.0
+        self._eyecare_elapsed = 0.0
+        self._eyecare_timer = 0.0
+        self._stretch_elapsed = 0.0
+        self._stretch_timer = 0.0
+        self._reminder_cooldown = 0.0
         self._meow_elapsed = 0.0
         self._chaos_elapsed = 0.0
         self._chaos_cycle = 0
@@ -392,6 +404,24 @@ class PetStateMachine:
                 self._water_timer = 4.0
                 self.set_anim_state("water")
 
+    def trigger_eye_care(self) -> None:
+        self._speech_event = SpeechEvent("Lihat objek jauh 20 detik ya!", 4.5)
+        self._reminder_cooldown = 180.0
+        if self.mode not in ("BREAK", "LASER_ZOOMIES", "CATCH_BUG", "CHASE_MOUSE"):
+            self.mode = "EYE_CARE"
+            self._eyecare_timer = 4.5
+            self.force_sleep = False
+            self.set_anim_state("eyecare")
+
+    def trigger_stretch(self) -> None:
+        self._speech_event = SpeechEvent("Yuk peregangan dulu~", 4.5)
+        self._reminder_cooldown = 180.0
+        if self.mode not in ("BREAK", "LASER_ZOOMIES", "CATCH_BUG", "CHASE_MOUSE"):
+            self.mode = "STRETCH"
+            self._stretch_timer = 4.5
+            self.force_sleep = False
+            self.set_anim_state("stretch")
+
     def _idle_anim_for_hour(self, hour: int) -> str:
         if self.auto_mood_enabled and 5 <= hour < 11:
             return "scarf"
@@ -470,18 +500,37 @@ class PetStateMachine:
                     self.mode = "IDLE"
                     self._pomodoro_event = "break_ended"
 
-        # 0b. Periodic time-based reminders (lunch, evening, water every 45 min)
-        if self.reminders_enabled and self.pomodoro_phase is None:
-            self._water_elapsed += dt
-            if 12 <= current_hour < 14 and not self._shown_lunch:
-                self._shown_lunch = True
-                self.trigger_time_reminder(current_hour)
-            elif 17 <= current_hour < 19 and not self._shown_evening:
-                self._shown_evening = True
-                self.trigger_time_reminder(current_hour)
-            elif self._water_elapsed >= 45 * 60:
-                self._water_elapsed = 0.0
-                self.trigger_time_reminder(0)  # triggers water reminder
+        # 0b. Periodic coordinated reminders (20-20-20 eye care, stretch, lunch/evening, water)
+        if self._reminder_cooldown > 0.0:
+            self._reminder_cooldown = max(0.0, self._reminder_cooldown - dt)
+
+        if self.pomodoro_phase is None and not self.laser_active:
+            if self.eyecare_enabled:
+                self._eyecare_elapsed += dt
+            if self.stretch_enabled:
+                self._stretch_elapsed += dt
+            if self.reminders_enabled:
+                self._water_elapsed += dt
+
+            if self._reminder_cooldown <= 0.0:
+                if self.reminders_enabled and 12 <= current_hour < 14 and not self._shown_lunch:
+                    self._shown_lunch = True
+                    self._reminder_cooldown = 180.0
+                    self.trigger_time_reminder(current_hour)
+                elif self.reminders_enabled and 17 <= current_hour < 19 and not self._shown_evening:
+                    self._shown_evening = True
+                    self._reminder_cooldown = 180.0
+                    self.trigger_time_reminder(current_hour)
+                elif self.eyecare_enabled and self._eyecare_elapsed >= 20 * 60:
+                    self._eyecare_elapsed = 0.0
+                    self.trigger_eye_care()
+                elif self.stretch_enabled and self._stretch_elapsed >= 60 * 60:
+                    self._stretch_elapsed = 0.0
+                    self.trigger_stretch()
+                elif self.reminders_enabled and self._water_elapsed >= 45 * 60:
+                    self._water_elapsed = 0.0
+                    self._reminder_cooldown = 180.0
+                    self.trigger_time_reminder(0)
 
         knock_event: KnockEvent | None = None
 
@@ -772,6 +821,20 @@ class PetStateMachine:
                 self.mode = "IDLE"
                 self.set_anim_state(self._idle_anim_for_hour(current_hour))
 
+        elif self.mode == "EYE_CARE":
+            self._eyecare_timer -= dt
+            self.set_anim_state("eyecare")
+            if self._eyecare_timer <= 0.0:
+                self.mode = "IDLE"
+                self.set_anim_state(self._idle_anim_for_hour(current_hour))
+
+        elif self.mode == "STRETCH":
+            self._stretch_timer -= dt
+            self.set_anim_state("stretch")
+            if self._stretch_timer <= 0.0:
+                self.mode = "IDLE"
+                self.set_anim_state(self._idle_anim_for_hour(current_hour))
+
         elif self.mode == "CATCH_BUG":
             if self._bug_phase == "catch_hold":
                 self._bug_phase_timer -= dt
@@ -963,7 +1026,8 @@ class PetStateMachine:
             self._meow_elapsed += dt
             if self._meow_elapsed >= 25.0 and self._speech_event is None:
                 self._meow_elapsed = 0.0
-                self._speech_event = SpeechEvent(random.choice(("Meow~", "Meow!", "Mrrrow~")), 2.5)
+                voices = ("Woof~", "Arf!", "Guk~") if self.is_dog else ("Meow~", "Meow!", "Mrrrow~")
+                self._speech_event = SpeechEvent(random.choice(voices), 2.5)
 
             if self.vibe_enabled and audio_playing:
                 self.mode = "VIBE"

@@ -40,6 +40,42 @@ PALETTES = {
         "nose": (255, 143, 171, 255),
         "zzz": (140, 195, 255, 255),
     },
+    "golden": {
+        "species": "golden",
+        "outline": (92, 54, 20, 255),
+        "body": (235, 178, 86, 255),
+        "shade": (196, 136, 52, 255),
+        "highlight": (255, 215, 138, 255),
+        "ear": (176, 116, 40, 255),
+        "eye": (255, 255, 255, 255),
+        "pupil": (38, 24, 14, 255),
+        "nose": (35, 25, 22, 255),
+        "zzz": (165, 216, 255, 255),
+    },
+    "poodle": {
+        "species": "poodle",
+        "outline": (122, 92, 82, 255),
+        "body": (252, 236, 224, 255),
+        "shade": (228, 202, 186, 255),
+        "highlight": (255, 250, 246, 255),
+        "ear": (238, 212, 198, 255),
+        "eye": (255, 255, 255, 255),
+        "pupil": (35, 25, 24, 255),
+        "nose": (45, 32, 30, 255),
+        "zzz": (165, 216, 255, 255),
+    },
+    "spike": {
+        "species": "spike",
+        "outline": (42, 38, 44, 255),
+        "body": (146, 138, 134, 255),
+        "shade": (112, 104, 100, 255),
+        "highlight": (182, 174, 170, 255),
+        "ear": (96, 88, 86, 255),
+        "eye": (255, 255, 255, 255),
+        "pupil": (22, 20, 24, 255),
+        "nose": (30, 26, 28, 255),
+        "zzz": (165, 216, 255, 255),
+    },
 }
 
 
@@ -74,8 +110,48 @@ def _draw_head(
     sleeping: bool = False,
     ears_back: bool = False,
 ) -> None:
-    """Draw a cute cat head facing right with top-left anchor (hx, hy)."""
-    # Ears
+    """Draw a cat or dog head facing right with top-left anchor (hx, hy)."""
+    species = pal.get("species", "cat")
+    if species != "cat":
+        # Dog head + snout
+        draw.rectangle([hx + 1, hy + 1, hx + 11, hy + 9], fill=pal["body"])
+        draw.rectangle([hx, hy + 2, hx + 12, hy + 8], fill=pal["body"])
+        draw.rectangle([hx + 10, hy + 5, hx + 14, hy + 8], fill=pal["highlight"])
+        draw.point((hx + 14, hy + 5), fill=pal["nose"])
+        draw.point((hx + 13, hy + 5), fill=pal["nose"])
+
+        if species == "golden":
+            # Floppy golden ears
+            ear_x = hx + 1 if not ears_back else hx
+            draw.rectangle([ear_x, hy + 2, ear_x + 3, hy + 8], fill=pal["ear"])
+            draw.line([hx + 3, hy + 2, hx + 8, hy + 2], fill=pal["highlight"])
+        elif species == "poodle":
+            # Fluffy top puff + curly ears
+            draw.rectangle([hx + 2, hy - 2, hx + 10, hy + 2], fill=pal["highlight"])
+            draw.rectangle([hx, hy + 2, hx + 3, hy + 8], fill=pal["ear"])
+            draw.rectangle([hx + 1, hy + 3, hx + 2, hy + 7], fill=pal["highlight"])
+        else:  # spike (bulldog)
+            # Small folded ears + broad jowl + fangs + red spiked collar
+            draw.polygon([(hx + 1, hy + 2), (hx + 2, hy - 1), (hx + 4, hy + 1)], fill=pal["ear"])
+            draw.polygon([(hx + 7, hy + 1), (hx + 9, hy - 1), (hx + 10, hy + 2)], fill=pal["ear"])
+            draw.rectangle([hx + 9, hy + 7, hx + 14, hy + 9], fill=pal["shade"])
+            draw.point((hx + 11, hy + 7), fill=(255, 255, 255, 255))
+            draw.point((hx + 13, hy + 7), fill=(255, 255, 255, 255))
+            draw.line([hx + 1, hy + 10, hx + 9, hy + 10], fill=(220, 48, 60, 255))
+            draw.point((hx + 3, hy + 10), fill=(235, 240, 250, 255))
+            draw.point((hx + 7, hy + 10), fill=(235, 240, 250, 255))
+
+        if sleeping or blink:
+            draw.line([hx + 5, hy + 4, hx + 7, hy + 4], fill=pal["pupil"])
+            draw.line([hx + 9, hy + 4, hx + 11, hy + 4], fill=pal["pupil"])
+        else:
+            draw.rectangle([hx + 5, hy + 3, hx + 6, hy + 5], fill=pal["eye"])
+            draw.point((hx + 6, hy + 4), fill=pal["pupil"])
+            draw.rectangle([hx + 9, hy + 3, hx + 10, hy + 5], fill=pal["eye"])
+            draw.point((hx + 10, hy + 4), fill=pal["pupil"])
+        return
+
+    # Cat ears
     if ears_back:
         draw.polygon([(hx + 1, hy + 2), (hx + 3, hy - 2), (hx + 5, hy + 2)], fill=pal["body"])
         draw.polygon([(hx + 7, hy + 2), (hx + 9, hy - 2), (hx + 11, hy + 2)], fill=pal["body"])
@@ -552,6 +628,38 @@ def build_sprites(output_root: Path) -> None:
             draw.point((sx1 + 1, 4 + (i % 2)), fill=star_col)
             draw.point((sx2, 5 - (i % 2)), fill=(165, 216, 255, 255))
             _finalize(img, pal).save(char_dir / f"dizzy_{i}.png")
+
+        # 20. EYE CARE 20-20-20 (2 frames: cute glasses / resting eyes)
+        glass_frame = (100, 210, 255, 255)
+        for i in range(2):
+            img, draw = _new_canvas()
+            _draw_tail(draw, pal, [(9, 25), (6, 23), (5, 19), (7, 16)])
+            draw.rectangle([9, 18, 18, 26], fill=pal["body"])
+            draw.rectangle([10, 16, 17, 25], fill=pal["body"])
+            draw.rectangle([15, 24, 17, 27], fill=pal["body"])
+            draw.rectangle([18, 24, 20, 27], fill=pal["body"])
+            _draw_head(draw, pal, hx=12, hy=8, sleeping=(i == 1))
+            # Mini glasses frames
+            draw.rectangle([15, 11, 18, 15], outline=glass_frame)
+            draw.rectangle([20, 11, 23, 15], outline=glass_frame)
+            draw.point((19, 13), fill=glass_frame)
+            _finalize(img, pal).save(char_dir / f"eyecare_{i}.png")
+
+        # 21. BIG STRETCH (3 frames: front paws stretched low, hips high!)
+        for i in range(3):
+            img, draw = _new_canvas()
+            arch = 1 if i == 1 else 0
+            # High tail + hips on left, stretched low front on right
+            _draw_tail(draw, pal, [(7, 16 - arch), (5, 12 - arch), (6, 9 - arch)])
+            draw.polygon([(6, 16 - arch), (12, 16 - arch), (19, 22), (8, 22)], fill=pal["body"])
+            # Back legs straight
+            draw.line([7, 22, 7, 27], fill=pal["body"], width=2)
+            draw.line([10, 22, 10, 27], fill=pal["shade"], width=2)
+            # Front paws stretched forward
+            draw.line([18, 23, 27, 26], fill=pal["body"], width=2)
+            draw.point((28, 26), fill=pal["highlight"])
+            _draw_head(draw, pal, hx=16, hy=15, sleeping=(i == 1))
+            _finalize(img, pal).save(char_dir / f"stretch_{i}.png")
 
 
 if __name__ == "__main__":

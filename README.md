@@ -29,7 +29,8 @@
 | 🍅 **Fokus / Pomodoro (`BREAK`)** | Nyalakan timer 25/50 menit dari tray. Selama fokus dia anteng belajar; pas istirahat dia melompat bawa **cangkir kopi hangat**! |
 | 🧣 **Kostum & Mood Otomatis** | Pagi hari (`05.00–10.59`) pakai **syal hangat**; malam hari (`≥ 21.00`) menguap lebar lalu cepat tertidur (`ZZZ`). |
 | 🪟 **Nongkrong di Atas Jendela** | Saat santai, dia suka duduk atau tidur tepat di pinggir atas jendela yang sedang kamu buka. |
-| 💬 **Pengingat & Meow Berkala** | Sesekali bilang *"Meow~"*, mengingatkan makan siang, pulang kerja, atau bawa gelas air buat ngingetin minum. |
+| 💬 **Pengingat & Meow Berkala** | Sesekali bilang *"Meow~"*, mengingatkan makan siang, pulang kerja, minum air, **aturan mata 20-20-20** (pakai kacamata), dan **peregangan (*big stretch*)**! |
+| 📝 **Quick To-Do Melayang** | Klik 2× ikon tray untuk membuka catatan mini (maks 3 tugas prioritas) yang tersimpan otomatis di komputer. |
 | 🎬 **Auto-Hide Fullscreen** | Nonton film, main game, atau presentasi? Dia otomatis ngumpet biar nggak ganggu pandangan. |
 | 🎯 **Mode Debug / Hitbox** | Tampilkan kotak *hitbox*, garis jarak `dx/dy`, nama state, dan FPS *real-time* (cakep buat rekaman *showcase*!). |
 
@@ -44,7 +45,7 @@ Klik kanan ikon kucing di pojok kanan bawah taskbar Windows (**System Tray**):
 - **Mainan & Aksi ▸** (Mainan Laser `Ctrl+Alt+L`, Munculkan Nyamuk, Munculkan Tikus, Tes Pengingat Minum, Tidur Sekarang)
 - **Fokus / Pomodoro ▸** (25 Menit, 50 Menit, Demo Cepat 10 Detik, Hentikan)
 - **Pengaturan Fitur ▸** (nyalakan/matikan fitur apa pun sesuai selera)
-- **Ganti Karakter ▸** (`Kucing Hitam`, `Kucing Oren`, `Kucing Putih`, atau folder kustommu sendiri!)
+- **Ganti Karakter ▸** (`Kucing Hitam`, `Kucing Oren`, `Kucing Putih`, `Anjing Golden`, `Anjing Poodle`, `Anjing Spike`, atau folder kustommu sendiri!)
 - **Ukuran ▸** (`64px`, `96px`, `128px`)
 
 ---
